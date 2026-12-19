@@ -137,7 +137,7 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
 
         btnMode.setOnClickListener {
             touchMode = !touchMode
-            btnMode.text = if (touchMode) "Mode: Touch" else "Mode: Trackpad"
+            btnMode.text = if (touchMode) "Touch" else "Trackpad"
             val modeLabel = if (touchMode) "TOUCH" else "TRACKPAD"
             tvHud.text = "-- FPS • $modeLabel"
             resetAutoHide()
@@ -203,8 +203,13 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
         btnEdgeHandle.alpha = 0.95f
         edgeMenu.visibility = View.VISIBLE
         edgeMenu.alpha = 0f
-        edgeMenu.translationX = 40f
-        edgeMenu.animate().alpha(1f).translationX(0f).setDuration(180).start()
+        edgeMenu.translationX = 160f
+        edgeMenu.animate()
+            .alpha(1f)
+            .translationX(0f)
+            .setDuration(240)
+            .setInterpolator(android.view.animation.DecelerateInterpolator())
+            .start()
         resetAutoHide()
     }
 
@@ -218,9 +223,13 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
         mainHandler.removeCallbacks(autoHideEdgeRunnable)
         btnEdgeHandle.text = "‹"
         btnEdgeHandle.alpha = 0.65f
-        edgeMenu.animate().alpha(0f).translationX(40f).setDuration(150).withEndAction {
-            edgeMenu.visibility = View.GONE
-        }.start()
+        edgeMenu.animate()
+            .alpha(0f)
+            .translationX(160f)
+            .setDuration(200)
+            .setInterpolator(android.view.animation.AccelerateInterpolator())
+            .withEndAction { edgeMenu.visibility = View.GONE }
+            .start()
     }
 
     private fun enterFullscreen() {
@@ -277,7 +286,6 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
         runOnUiThread {
             tvOverlay.text = msg
             tvOverlay.visibility = if (visible) View.VISIBLE else View.GONE
-            if (!visible) tvHud.visibility = View.VISIBLE
         }
     }
 
