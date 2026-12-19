@@ -120,7 +120,7 @@
                 android:textStyle="bold" />
         </GridLayout>
 
-        <!-- Right bottom action cluster -->
+        <!-- Right bottom action cluster (Q/E/R/F + ATK/USE + SHFT/JMP) -->
         <LinearLayout
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
@@ -129,6 +129,64 @@
             android:layout_marginBottom="26dp"
             android:gravity="end"
             android:orientation="vertical">
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="6dp"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/btnGameQ"
+                    android:layout_width="46dp"
+                    android:layout_height="42dp"
+                    android:layout_marginEnd="5dp"
+                    android:alpha="0.72"
+                    android:backgroundTint="#334155"
+                    android:padding="0dp"
+                    android:text="Q"
+                    android:textColor="#FFFFFF"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <Button
+                    android:id="@+id/btnGameE"
+                    android:layout_width="46dp"
+                    android:layout_height="42dp"
+                    android:layout_marginEnd="5dp"
+                    android:alpha="0.72"
+                    android:backgroundTint="#334155"
+                    android:padding="0dp"
+                    android:text="E"
+                    android:textColor="#FFFFFF"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <Button
+                    android:id="@+id/btnGameR"
+                    android:layout_width="46dp"
+                    android:layout_height="42dp"
+                    android:layout_marginEnd="5dp"
+                    android:alpha="0.72"
+                    android:backgroundTint="#334155"
+                    android:padding="0dp"
+                    android:text="R"
+                    android:textColor="#FFFFFF"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <Button
+                    android:id="@+id/btnGameF"
+                    android:layout_width="46dp"
+                    android:layout_height="42dp"
+                    android:alpha="0.72"
+                    android:backgroundTint="#334155"
+                    android:padding="0dp"
+                    android:text="F"
+                    android:textColor="#FFFFFF"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
 
             <LinearLayout
                 android:layout_width="wrap_content"

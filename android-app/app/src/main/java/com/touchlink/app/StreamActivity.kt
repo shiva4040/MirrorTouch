@@ -80,6 +80,10 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
         private const val VK_A = 0x41
         private const val VK_S = 0x53
         private const val VK_D = 0x44
+        private const val VK_Q = 0x51
+        private const val VK_E = 0x45
+        private const val VK_R = 0x52
+        private const val VK_F = 0x46
         private const val VK_C = 0x43
         private const val VK_V = 0x56
     }
@@ -237,6 +241,10 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
         bindHoldKey(R.id.btnKeyA, VK_A)
         bindHoldKey(R.id.btnKeyS, VK_S)
         bindHoldKey(R.id.btnKeyD, VK_D)
+        bindHoldKey(R.id.btnGameQ, VK_Q)
+        bindHoldKey(R.id.btnGameE, VK_E)
+        bindHoldKey(R.id.btnGameR, VK_R)
+        bindHoldKey(R.id.btnGameF, VK_F)
         bindHoldKey(R.id.btnGameJump, VK_SPACE)
         bindHoldKey(R.id.btnGameShift, VK_SHIFT)
         bindHoldMouse(R.id.btnGameLmb, isRight = false)
@@ -780,9 +788,10 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
                     val sock = Socket()
                     sock.tcpNoDelay = true
                     sock.keepAlive = true
-                    sock.soTimeout = 5000
+                    // No read timeout — slow down gracefully over distance without disconnecting!
+                    sock.soTimeout = 0
                     sock.receiveBufferSize = 512 * 1024
-                    sock.connect(InetSocketAddress(host, VIDEO_PORT), 4000)
+                    sock.connect(InetSocketAddress(host, VIDEO_PORT), 6000)
                     videoSocket = sock
 
                     val dis = DataInputStream(BufferedInputStream(sock.getInputStream(), 65536))
@@ -811,8 +820,16 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
                             try {
                                 val outIdx = decoder.dequeueOutputBuffer(info, 10000)
                                 if (outIdx >= 0) {
-                                    decoder.releaseOutputBuffer(outIdx, true)
-                                    frameCounter.incrementAndGet()
+                                    // Drop stale queued frames if another is already ready -> zero idle latency buildup!
+                                    val nextIdx = decoder.dequeueOutputBuffer(info, 0)
+                                    if (nextIdx >= 0) {
+                                        decoder.releaseOutputBuffer(outIdx, false)
+                                        decoder.releaseOutputBuffer(nextIdx, true)
+                                        frameCounter.incrementAndGet()
+                                    } else {
+                                        decoder.releaseOutputBuffer(outIdx, true)
+                                        frameCounter.incrementAndGet()
+                                    }
                                 }
                             } catch (_: Exception) {
                                 break
