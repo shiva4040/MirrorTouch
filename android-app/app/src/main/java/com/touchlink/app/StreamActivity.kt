@@ -17,20 +17,22 @@ import android.os.Handler
 import android.os.Looper
 import android.text.Editable
 import android.text.TextWatcher
+import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
+import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
-import android.view.animation.AccelerateInterpolator
-import android.view.animation.DecelerateInterpolator
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.EditText
+import android.widget.PopupWindow
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -93,6 +95,7 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
     private lateinit var tvHud: TextView
     private lateinit var btnEdgeHandle: TextView
     private lateinit var edgeMenu: View
+    private lateinit var edgePopup: PopupWindow
     private lateinit var btnMode: Button
     private lateinit var btnKeyboard: Button
     private lateinit var btnClose: Button
@@ -174,21 +177,39 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
         host = intent.getStringExtra("host") ?: "192.168.137.1"
         surfaceView = findViewById(R.id.surfaceView)
         tvOverlay = findViewById(R.id.tvOverlay)
-        tvHud = findViewById(R.id.tvHud)
         btnEdgeHandle = findViewById(R.id.btnEdgeHandle)
-        edgeMenu = findViewById(R.id.edgeMenu)
-        btnMode = findViewById(R.id.btnMode)
-        btnKeyboard = findViewById(R.id.btnKeyboard)
-        btnClose = findViewById(R.id.btnClose)
+
+        // Inflate side panel into a TRUE floating PopupWindow overlay so it NEVER clips behind SurfaceView
+        edgeMenu = LayoutInflater.from(this).inflate(R.layout.popup_edge_menu, null)
+        edgePopup = PopupWindow(
+            edgeMenu,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            false
+        ).apply {
+            isOutsideTouchable = true
+            isClippingEnabled = false
+            elevation = 40f
+            setOnDismissListener {
+                edgeExpanded = false
+                btnEdgeHandle.text = "‹"
+                btnEdgeHandle.alpha = 0.82f
+                mainHandler.removeCallbacks(autoHideEdgeRunnable)
+            }
+        }
+
+        tvHud = edgeMenu.findViewById(R.id.tvHud)
+        btnMode = edgeMenu.findViewById(R.id.btnMode)
+        btnKeyboard = edgeMenu.findViewById(R.id.btnKeyboard)
+        btnClose = edgeMenu.findViewById(R.id.btnClose)
+
         gameOverlay = findViewById(R.id.gameOverlay)
         keyboardBar = findViewById(R.id.keyboardBar)
         btnKeyDone = findViewById(R.id.btnKeyDone)
         etHiddenKey = findViewById(R.id.etHiddenKey)
 
-        // Ensure overlays ALWAYS sit above the SurfaceView hardware layer
         surfaceView.setZOrderMediaOverlay(false)
         btnEdgeHandle.bringToFront()
-        edgeMenu.bringToFront()
 
         btnKeyDone.setOnClickListener { hideSoftKeyboard() }
 
@@ -218,7 +239,11 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
         }
 
         // Only Esc added to the original compact side panel
-        bindQuickKey(R.id.btnEsc, VK_ESCAPE)
+        edgeMenu.findViewById<Button>(R.id.btnEsc).setOnClickListener { v ->
+            v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            sendEvent(EVT_KEY, VK_ESCAPE, 0, 0, 0)
+            resetAutoHide()
+        }
 
         // Game console hold/release buttons (Minecraft / FPS ready!)
         bindHoldKey(R.id.btnKeyW, VK_W)
@@ -356,18 +381,11 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
         edgeExpanded = true
         btnEdgeHandle.text = "›"
         btnEdgeHandle.alpha = 0.95f
-        edgeMenu.visibility = View.VISIBLE
-        edgeMenu.bringToFront()
-        btnEdgeHandle.bringToFront()
-        edgeMenu.requestLayout()
-        edgeMenu.alpha = 0f
-        edgeMenu.translationX = 120f
-        edgeMenu.animate()
-            .alpha(1f)
-            .translationX(0f)
-            .setDuration(200)
-            .setInterpolator(DecelerateInterpolator())
-            .start()
+        val root = findViewById<View>(R.id.streamRoot)
+        val marginPx = (38 * resources.displayMetrics.density).toInt()
+        if (!edgePopup.isShowing) {
+            edgePopup.showAtLocation(root, Gravity.END or Gravity.CENTER_VERTICAL, marginPx, 0)
+        }
         resetAutoHide()
     }
 
@@ -380,14 +398,10 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
         edgeExpanded = false
         mainHandler.removeCallbacks(autoHideEdgeRunnable)
         btnEdgeHandle.text = "‹"
-        btnEdgeHandle.alpha = 0.78f
-        edgeMenu.animate()
-            .alpha(0f)
-            .translationX(120f)
-            .setDuration(180)
-            .setInterpolator(AccelerateInterpolator())
-            .withEndAction { edgeMenu.visibility = View.GONE }
-            .start()
+        btnEdgeHandle.alpha = 0.82f
+        if (edgePopup.isShowing) {
+            edgePopup.dismiss()
+        }
     }
 
     private fun enterFullscreen() {
@@ -438,6 +452,7 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
         mainHandler.removeCallbacks(longPressRunnable)
         mainHandler.removeCallbacks(autoHideEdgeRunnable)
         mainHandler.removeCallbacks(fpsRunnable)
+        try { if (edgePopup.isShowing) edgePopup.dismiss() } catch (_: Exception) {}
         try { videoSocket?.close() } catch (_: Exception) {}
         try { inputSocket?.close() } catch (_: Exception) {}
         try { audioSocket?.close() } catch (_: Exception) {}
@@ -863,7 +878,7 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
                 }
 
                 if (running && surfaceReady) {
-                    Thread.sleep(1000)
+                    Thread.sleep(600)
                 }
             }
         }
