@@ -22,7 +22,7 @@ VIDEO_PORT = 9998
 INPUT_PORT = 9999
 DISCOVERY_PORT = 9997
 FPS = 60
-BITRATE = "10M"
+BITRATE = "6M"
 
 # Binary input packet format: >BHHhh (1 + 2 + 2 + 2 + 2 = 9 bytes)
 INPUT_STRUCT = struct.Struct(">BHHhh")
@@ -121,16 +121,20 @@ def _send_key(vk):
     user32.SendInput(2, arr, ctypes.sizeof(INPUT))
 
 def move_mouse_norm(nx, ny):
-    # nx, ny in 0..65535 -> map directly to primary monitor inside virtual screen
+    # nx, ny in 0..65535 -> exact pixel position on primary monitor
     sw, sh = get_screen_size()
-    vx, vy, vw, vh = get_virtual_screen()
-    px = int((nx / 65535.0) * sw)
-    py = int((ny / 65535.0) * sh)
-    abs_x = int(((px - vx) * 65535) / max(vw - 1, 1))
-    abs_y = int(((py - vy) * 65535) / max(vh - 1, 1))
-    _send_mouse(abs_x, abs_y, MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK)
+    px = max(0, min(sw - 1, int((nx / 65535.0) * (sw - 1))))
+    py = max(0, min(sh - 1, int((ny / 65535.0) * (sh - 1))))
+    user32.SetCursorPos(px, py)
+    return px, py
+
+_input_log_count = 0
 
 def handle_input_event(evt_type, nx, ny, dx, dy):
+    global _input_log_count
+    if _input_log_count < 8 and evt_type in (EVT_DOWN, EVT_RIGHT_CLICK, EVT_SCROLL):
+        _input_log_count += 1
+        print(f"[Input] evt={evt_type} norm=({nx},{ny}) delta=({dx},{dy})")
     if evt_type == EVT_MOVE:
         move_mouse_norm(nx, ny)
     elif evt_type == EVT_DOWN:
@@ -142,7 +146,7 @@ def handle_input_event(evt_type, nx, ny, dx, dy):
     elif evt_type == EVT_RIGHT_CLICK:
         move_mouse_norm(nx, ny)
         _send_mouse(0, 0, MOUSEEVENTF_RIGHTDOWN)
-        time.sleep(0.015)
+        time.sleep(0.02)
         _send_mouse(0, 0, MOUSEEVENTF_RIGHTUP)
     elif evt_type == EVT_SCROLL:
         if dy != 0:
@@ -203,13 +207,15 @@ def build_ffmpeg_cmd(ffmpeg_exe, width, height, use_nvenc=True):
             "-pix_fmt", "yuv420p",
             "-rc", "cbr",
             "-b:v", BITRATE,
-            "-maxrate", "14M",
-            "-bufsize", "2M",
-            "-g", str(FPS),
+            "-maxrate", "8M",
+            "-bufsize", "1M",
+            "-g", "30",
             "-bf", "0",
             "-zerolatency", "1",
             "-forced-idr", "1",
             "-aud", "1",
+            "-spatial_aq", "0",
+            "-temporal_aq", "0",
         ]
     else:
         enc = [
@@ -219,7 +225,9 @@ def build_ffmpeg_cmd(ffmpeg_exe, width, height, use_nvenc=True):
             "-profile:v", "baseline",
             "-pix_fmt", "yuv420p",
             "-b:v", BITRATE,
-            "-g", str(FPS),
+            "-maxrate", "8M",
+            "-bufsize", "1M",
+            "-g", "30",
             "-bf", "0",
             "-x264-params", "repeat-headers=1:scenecut=0",
         ]

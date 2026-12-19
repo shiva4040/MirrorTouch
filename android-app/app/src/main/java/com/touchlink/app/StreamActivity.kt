@@ -58,16 +58,21 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
     private var streamW = 1920
     private var streamH = 1080
 
-    // Touch gesture state
+    // True Tablet Touch Mode:
+    // - 1-finger tap      -> Left Click at exact spot
+    // - 1-finger swipe    -> Smooth scroll (like a phone/tablet!)
+    // - Long-press (0.5s) -> Right Click (Copy / Paste menu)
+    // - 2-finger tap      -> Right Click
     private val mainHandler = Handler(Looper.getMainLooper())
     private var downX = 0f
     private var downY = 0f
-    private var downTime = 0L
+    private var isScrolling = false
     private var longPressTriggered = false
     private var twoFingerActive = false
     private var lastScrollY = 0f
+    private var lastScrollX = 0f
     private val longPressRunnable = Runnable {
-        if (!twoFingerActive) {
+        if (!twoFingerActive && !isScrolling) {
             longPressTriggered = true
             val (nx, ny) = mapToNorm(downX, downY)
             sendEvent(EVT_RIGHT_CLICK, nx, ny, 0, 0)
@@ -172,50 +177,62 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
             MotionEvent.ACTION_DOWN -> {
                 twoFingerActive = false
                 longPressTriggered = false
+                isScrolling = false
                 downX = ev.x
                 downY = ev.y
-                downTime = System.currentTimeMillis()
-                val (nx, ny) = mapToNorm(ev.x, ev.y)
-                sendEvent(EVT_DOWN, nx, ny, 0, 0)
-                mainHandler.postDelayed(longPressRunnable, 550)
+                lastScrollY = ev.y
+                lastScrollX = ev.x
+                mainHandler.postDelayed(longPressRunnable, 480)
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
                 mainHandler.removeCallbacks(longPressRunnable)
                 if (ev.pointerCount == 2) {
                     twoFingerActive = true
                     lastScrollY = (ev.getY(0) + ev.getY(1)) / 2f
-                    // Release left click from initial down
-                    val (nx, ny) = mapToNorm(downX, downY)
-                    sendEvent(EVT_UP, nx, ny, 0, 0)
+                    lastScrollX = (ev.getX(0) + ev.getX(1)) / 2f
                 }
             }
             MotionEvent.ACTION_MOVE -> {
-                if (twoFingerActive && ev.pointerCount >= 2) {
-                    val curY = (ev.getY(0) + ev.getY(1)) / 2f
-                    val delta = curY - lastScrollY
-                    if (abs(delta) > 4f) {
-                        val wheel = (delta * 2.5f).toInt().coerceIn(-360, 360)
-                        sendEvent(EVT_SCROLL, 0, 0, 0, wheel)
-                        lastScrollY = curY
-                    }
-                } else if (!longPressTriggered) {
-                    if (abs(ev.x - downX) > 16f || abs(ev.y - downY) > 16f) {
-                        mainHandler.removeCallbacks(longPressRunnable)
-                    }
-                    val (nx, ny) = mapToNorm(ev.x, ev.y)
+                if (longPressTriggered) return
+                val curY = if (twoFingerActive && ev.pointerCount >= 2) (ev.getY(0) + ev.getY(1)) / 2f else ev.y
+                val curX = if (twoFingerActive && ev.pointerCount >= 2) (ev.getX(0) + ev.getX(1)) / 2f else ev.x
+                val dyTotal = abs(curY - downY)
+                val dxTotal = abs(curX - downX)
+
+                if (!isScrolling && (dyTotal > 18f || dxTotal > 18f)) {
+                    mainHandler.removeCallbacks(longPressRunnable)
+                    isScrolling = true
+                    // Position cursor at touch point so scrolling affects the window under your finger
+                    val (nx, ny) = mapToNorm(downX, downY)
                     sendEvent(EVT_MOVE, nx, ny, 0, 0)
+                }
+
+                if (isScrolling) {
+                    val deltaY = curY - lastScrollY
+                    val deltaX = curX - lastScrollX
+                    if (abs(deltaY) > 3f || abs(deltaX) > 3f) {
+                        val wheelY = (deltaY * 3.0f).toInt().coerceIn(-360, 360)
+                        val wheelX = (-deltaX * 3.0f).toInt().coerceIn(-360, 360)
+                        sendEvent(EVT_SCROLL, 0, 0, wheelX, wheelY)
+                        lastScrollY = curY
+                        lastScrollX = curX
+                    }
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 mainHandler.removeCallbacks(longPressRunnable)
-                if (!twoFingerActive && !longPressTriggered) {
+                if (!longPressTriggered && !isScrolling) {
                     val (nx, ny) = mapToNorm(ev.x, ev.y)
-                    sendEvent(EVT_UP, nx, ny, 0, 0)
-                } else if (longPressTriggered) {
-                    // Release the initial left button quietly
-                    val (nx, ny) = mapToNorm(downX, downY)
-                    sendEvent(EVT_UP, nx, ny, 0, 0)
+                    if (twoFingerActive) {
+                        // Quick 2-finger tap -> Right Click (Copy/Paste menu)
+                        sendEvent(EVT_RIGHT_CLICK, nx, ny, 0, 0)
+                    } else {
+                        // Clean single tap -> Left Click at exact spot
+                        sendEvent(EVT_DOWN, nx, ny, 0, 0)
+                        sendEvent(EVT_UP, nx, ny, 0, 0)
+                    }
                 }
+                isScrolling = false
                 twoFingerActive = false
             }
         }
@@ -223,19 +240,23 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
 
     private fun startInputLoop() {
         thread(name = "TouchLink-Input") {
-            try {
-                val sock = Socket()
-                sock.tcpNoDelay = true
-                sock.connect(InetSocketAddress(host, INPUT_PORT), 4000)
-                inputSocket = sock
-                inputOut = sock.getOutputStream()
+            while (running) {
+                try {
+                    val sock = Socket()
+                    sock.tcpNoDelay = true
+                    sock.connect(InetSocketAddress(host, INPUT_PORT), 4000)
+                    inputSocket = sock
+                    inputOut = sock.getOutputStream()
 
-                while (running) {
-                    val pkt = inputQueue.take()
-                    inputOut?.write(pkt)
-                    inputOut?.flush()
+                    while (running) {
+                        val pkt = inputQueue.take()
+                        inputOut?.write(pkt)
+                        inputOut?.flush()
+                    }
+                } catch (_: Exception) {
+                    try { inputSocket?.close() } catch (_: Exception) {}
+                    if (running) Thread.sleep(1000)
                 }
-            } catch (_: Exception) {
             }
         }
     }
@@ -246,7 +267,7 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
                 setStatus("Connecting to $host:$VIDEO_PORT...")
                 val sock = Socket()
                 sock.tcpNoDelay = true
-                sock.receiveBufferSize = 256 * 1024
+                sock.receiveBufferSize = 512 * 1024
                 sock.connect(InetSocketAddress(host, VIDEO_PORT), 5000)
                 videoSocket = sock
 
@@ -352,16 +373,35 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
     private fun feedDecoder(decoder: MediaCodec, nal: ByteArray) {
         if (!running || nal.isEmpty()) return
         try {
-            val inIdx = decoder.dequeueInputBuffer(5000)
-            if (inIdx >= 0) {
-                val buf = decoder.getInputBuffer(inIdx) ?: return
-                buf.clear()
-                if (nal.size <= buf.remaining()) {
-                    buf.put(nal)
-                    decoder.queueInputBuffer(inIdx, 0, nal.size, System.nanoTime() / 1000L, 0)
-                }
+            // Never silently drop H.264 NAL units (dropping a frame causes visual glitches)
+            var inIdx = -1
+            while (running && inIdx < 0) {
+                inIdx = decoder.dequeueInputBuffer(20000)
+            }
+            if (inIdx < 0 || !running) return
+            val buf = decoder.getInputBuffer(inIdx) ?: return
+            buf.clear()
+            if (nal.size <= buf.remaining()) {
+                buf.put(nal)
+                val nalType = getNalType(nal)
+                val flags = if (nalType == 7 || nalType == 8) MediaCodec.BUFFER_FLAG_CODEC_CONFIG else 0
+                decoder.queueInputBuffer(inIdx, 0, nal.size, System.nanoTime() / 1000L, flags)
+            } else {
+                // Re-queue empty buffer cleanly so MediaCodec doesn't stall
+                decoder.queueInputBuffer(inIdx, 0, 0, System.nanoTime() / 1000L, 0)
             }
         } catch (_: Exception) {
+        }
+    }
+
+    private fun getNalType(nal: ByteArray): Int {
+        if (nal.size < 5) return -1
+        return if (nal[2].toInt() == 1) {
+            nal[3].toInt() and 0x1F
+        } else if (nal[3].toInt() == 1) {
+            nal[4].toInt() and 0x1F
+        } else {
+            -1
         }
     }
 }
