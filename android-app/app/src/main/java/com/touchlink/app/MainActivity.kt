@@ -1,12 +1,16 @@
 package com.touchlink.app
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Bundle
 import android.widget.Button
 import android.widget.EditText
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
@@ -50,6 +54,11 @@ class MainActivity : AppCompatActivity() {
         val prefs = getSharedPreferences("touchlink", Context.MODE_PRIVATE)
         val savedIp = prefs.getString("last_ip", "192.168.137.1") ?: "192.168.137.1"
         etIp.setText(savedIp)
+
+        // Ask microphone permission upfront so tablet mic streaming works smoothly
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), 101)
+        }
 
         btnConnect.setOnClickListener { view ->
             view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)

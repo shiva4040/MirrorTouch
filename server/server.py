@@ -21,6 +21,7 @@ import glob
 VIDEO_PORT = 9998
 INPUT_PORT = 9999
 AUDIO_PORT = 9996
+MIC_PORT = 9995
 DISCOVERY_PORT = 9997
 FPS = 60
 BITRATE = "6M"
@@ -34,6 +35,10 @@ EVT_RIGHT_CLICK = 3
 EVT_SCROLL = 4
 EVT_KEY = 5
 EVT_UNICODE = 6  # UTF-16 code unit in nx for direct tablet keyboard typing
+EVT_KEY_DOWN = 7
+EVT_KEY_UP = 8
+EVT_REL_MOVE = 9  # Relative mouse delta (dx, dy) for 3D games like Minecraft
+EVT_KEY_COMBO = 10  # Modifier VK in nx, key VK in ny (e.g. Ctrl+C, Alt+Tab)
 
 # ---------------------------------------------------------------------------
 # Windows DPI awareness & Win32 SendInput
@@ -123,6 +128,19 @@ def _send_key(vk):
     arr = (INPUT * 2)(down, up)
     user32.SendInput(2, arr, ctypes.sizeof(INPUT))
 
+def _send_key_state(vk, is_up=False):
+    flags = KEYEVENTF_KEYUP if is_up else 0
+    inp = INPUT(type=INPUT_KEYBOARD)
+    inp.ki = KEYBDINPUT(wVk=vk, wScan=0, dwFlags=flags, time=0, dwExtraInfo=None)
+    user32.SendInput(1, ctypes.byref(inp), ctypes.sizeof(INPUT))
+
+def _send_key_combo(mod_vk, key_vk):
+    _send_key_state(mod_vk, False)
+    _send_key_state(key_vk, False)
+    time.sleep(0.015)
+    _send_key_state(key_vk, True)
+    _send_key_state(mod_vk, True)
+
 def _send_unicode(code_unit):
     down = INPUT(type=INPUT_KEYBOARD)
     down.ki = KEYBDINPUT(wVk=0, wScan=code_unit, dwFlags=KEYEVENTF_UNICODE, time=0, dwExtraInfo=None)
@@ -168,6 +186,14 @@ def handle_input_event(evt_type, nx, ny, dx, dy):
         _send_key(nx)
     elif evt_type == EVT_UNICODE:
         _send_unicode(nx)
+    elif evt_type == EVT_KEY_DOWN:
+        _send_key_state(nx, False)
+    elif evt_type == EVT_KEY_UP:
+        _send_key_state(nx, True)
+    elif evt_type == EVT_REL_MOVE:
+        _send_mouse(dx, dy, MOUSEEVENTF_MOVE)
+    elif evt_type == EVT_KEY_COMBO:
+        _send_key_combo(nx, ny)
 
 # ---------------------------------------------------------------------------
 # FFmpeg discovery & command builder
@@ -602,6 +628,88 @@ def audio_server():
             break
         threading.Thread(target=handle_audio_client, args=(conn, addr), daemon=True).start()
 
+def handle_mic_client(conn, addr):
+    print(f"[Mic] Client connected: {addr[0]}:{addr[1]}")
+    conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+    try:
+        import pyaudiowpatch as pyaudio
+    except Exception as e:
+        print(f"[Mic] pyaudiowpatch missing: {e}")
+        conn.close()
+        return
+
+    p = pyaudio.PyAudio()
+    stream = None
+    try:
+        # Read 8-byte header: sample_rate (uint32 BE), channels (uint32 BE)
+        hdr = b""
+        while len(hdr) < 8:
+            chunk = conn.recv(8 - len(hdr))
+            if not chunk:
+                return
+            hdr += chunk
+        rate, channels = struct.unpack(">II", hdr)
+
+        # Route incoming phone mic PCM into Hi-Fi Cable Input (or default output if absent)
+        target_out = None
+        for i in range(p.get_device_count()):
+            info = p.get_device_info_by_index(i)
+            name_l = info["name"].lower()
+            if info["maxOutputChannels"] > 0 and ("hi-fi cable input" in name_l or "cable input" in name_l):
+                target_out = info
+                break
+        if target_out is None:
+            print("[Mic] No virtual cable output found; mic stream idle.")
+            while conn.recv(4096):
+                pass
+            return
+
+        out_channels = min(2, int(target_out["maxOutputChannels"])) or 1
+        stream = p.open(
+            format=pyaudio.paInt16,
+            channels=channels,
+            rate=rate,
+            output=True,
+            output_device_index=target_out["index"],
+            frames_per_buffer=512,
+        )
+        print(f"[Mic] Routing tablet mic ({rate}Hz, {channels}ch) -> {target_out['name']} (out_ch={out_channels})")
+        while True:
+            data = conn.recv(4096)
+            if not data:
+                break
+            stream.write(data)
+    except (BrokenPipeError, ConnectionResetError, OSError):
+        pass
+    except Exception as e:
+        print(f"[Mic] Error: {e}")
+    finally:
+        print(f"[Mic] Client disconnected: {addr[0]}")
+        try:
+            if stream:
+                stream.stop_stream()
+                stream.close()
+        except Exception:
+            pass
+        p.terminate()
+        conn.close()
+
+def mic_server():
+    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv.bind(("0.0.0.0", MIC_PORT))
+    srv.listen(2)
+    srv.settimeout(0.5)
+    print(f"[Mic] Listening on TCP :{MIC_PORT}")
+    while True:
+        try:
+            conn, addr = srv.accept()
+        except socket.timeout:
+            continue
+        except (KeyboardInterrupt, OSError):
+            break
+        threading.Thread(target=handle_mic_client, args=(conn, addr), daemon=True).start()
+
 def main():
     ffmpeg_exe = find_ffmpeg()
     if not ffmpeg_exe:
@@ -621,6 +729,7 @@ def main():
     print(f"  Video    : TCP :{VIDEO_PORT}")
     print(f"  Input    : TCP :{INPUT_PORT}")
     print(f"  Audio    : TCP :{AUDIO_PORT}")
+    print(f"  Mic      : TCP :{MIC_PORT}")
     print(f"  Discover : UDP :{DISCOVERY_PORT}")
     print("  Connect from Samsung Tablet using IP:")
     for ip in ips:
@@ -632,6 +741,7 @@ def main():
     threading.Thread(target=discovery_server, daemon=True).start()
     threading.Thread(target=input_server, daemon=True).start()
     threading.Thread(target=audio_server, daemon=True).start()
+    threading.Thread(target=mic_server, daemon=True).start()
     video_server(ffmpeg_exe, use_nvenc)
 
 if __name__ == "__main__":

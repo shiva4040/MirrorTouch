@@ -1,18 +1,23 @@
 package com.touchlink.app
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.AudioFormat
+import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.MediaCodec
 import android.media.MediaFormat
+import android.media.MediaRecorder
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.text.Editable
 import android.text.TextWatcher
+import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.SurfaceHolder
@@ -21,13 +26,17 @@ import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
+import android.view.animation.AccelerateInterpolator
+import android.view.animation.DecelerateInterpolator
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.EditText
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import java.io.BufferedInputStream
 import java.io.DataInputStream
+import java.io.DataOutputStream
 import java.io.OutputStream
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -43,6 +52,7 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
         private const val VIDEO_PORT = 9998
         private const val INPUT_PORT = 9999
         private const val AUDIO_PORT = 9996
+        private const val MIC_PORT = 9995
 
         private const val EVT_MOVE: Byte = 0
         private const val EVT_DOWN: Byte = 1
@@ -51,9 +61,27 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
         private const val EVT_SCROLL: Byte = 4
         private const val EVT_KEY: Byte = 5
         private const val EVT_UNICODE: Byte = 6
+        private const val EVT_KEY_DOWN: Byte = 7
+        private const val EVT_KEY_UP: Byte = 8
+        private const val EVT_REL_MOVE: Byte = 9
+        private const val EVT_KEY_COMBO: Byte = 10
 
+        // Windows Virtual Key codes
         private const val VK_BACK = 0x08
+        private const val VK_TAB = 0x09
         private const val VK_RETURN = 0x0D
+        private const val VK_SHIFT = 0x10
+        private const val VK_CONTROL = 0x11
+        private const val VK_MENU = 0x12 // Alt
+        private const val VK_ESCAPE = 0x1B
+        private const val VK_SPACE = 0x20
+        private const val VK_LWIN = 0x5B
+        private const val VK_W = 0x57
+        private const val VK_A = 0x41
+        private const val VK_S = 0x53
+        private const val VK_D = 0x44
+        private const val VK_C = 0x43
+        private const val VK_V = 0x56
     }
 
     private lateinit var surfaceView: SurfaceView
@@ -62,8 +90,10 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
     private lateinit var btnEdgeHandle: TextView
     private lateinit var edgeMenu: View
     private lateinit var btnMode: Button
+    private lateinit var btnGameMode: Button
     private lateinit var btnKeyboard: Button
     private lateinit var btnClose: Button
+    private lateinit var gameOverlay: View
     private lateinit var keyboardBar: View
     private lateinit var btnKeyDone: Button
     private lateinit var etHiddenKey: EditText
@@ -71,11 +101,14 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
     private var host: String = ""
     @Volatile private var running = false
     @Volatile private var surfaceReady = false
+    private var currentHolder: SurfaceHolder? = null
 
     private var videoSocket: Socket? = null
     private var inputSocket: Socket? = null
     private var audioSocket: Socket? = null
+    private var micSocket: Socket? = null
     private var audioTrack: AudioTrack? = null
+    private var audioRecord: AudioRecord? = null
     private var inputOut: OutputStream? = null
     private var codec: MediaCodec? = null
 
@@ -85,8 +118,8 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
     private var streamW = 1920
     private var streamH = 1080
 
-    // Mode: true = Direct Tablet Touch, false = Trackpad Cursor Mode
     private var touchMode = true
+    private var gameMode = false
     private var edgeExpanded = false
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -95,15 +128,16 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
         override fun run() {
             if (!running) return
             val fps = frameCounter.getAndSet(0)
-            val modeLabel = if (touchMode) "TOUCH" else "TRACKPAD"
-            tvHud.text = "$fps FPS • $modeLabel"
+            tvHud.text = "$fps FPS"
             mainHandler.postDelayed(this, 1000)
         }
     }
 
-    // Touch gesture state (Tap = Click, 2x Tap = Double-Click, Tap-then-Hold/Drag = Selection Box!)
+    // Touch gesture state
     private var downX = 0f
     private var downY = 0f
+    private var lastLookX = 0f
+    private var lastLookY = 0f
     private var lastTapUpTime = 0L
     private var lastTapX = 0f
     private var lastTapY = 0f
@@ -118,7 +152,7 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
     private var lastScrollSentMs = 0L
 
     private val longPressRunnable = Runnable {
-        if (!twoFingerActive && !isMoving && !isDragHolding) {
+        if (!gameMode && !twoFingerActive && !isMoving && !isDragHolding) {
             longPressTriggered = true
             val (nx, ny) = mapToNorm(downX, downY)
             sendEvent(EVT_RIGHT_CLICK, nx, ny, 0, 0)
@@ -139,44 +173,136 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
         btnEdgeHandle = findViewById(R.id.btnEdgeHandle)
         edgeMenu = findViewById(R.id.edgeMenu)
         btnMode = findViewById(R.id.btnMode)
+        btnGameMode = findViewById(R.id.btnGameMode)
         btnKeyboard = findViewById(R.id.btnKeyboard)
         btnClose = findViewById(R.id.btnClose)
+        gameOverlay = findViewById(R.id.gameOverlay)
         keyboardBar = findViewById(R.id.keyboardBar)
         btnKeyDone = findViewById(R.id.btnKeyDone)
         etHiddenKey = findViewById(R.id.etHiddenKey)
 
+        // Ensure overlays ALWAYS sit above the SurfaceView hardware layer
+        surfaceView.setZOrderMediaOverlay(false)
+        btnEdgeHandle.bringToFront()
+        edgeMenu.bringToFront()
+
         btnKeyDone.setOnClickListener { hideSoftKeyboard() }
 
         btnEdgeHandle.setOnClickListener { v ->
-            v.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+            v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
             if (edgeExpanded) collapseEdgeMenu() else expandEdgeMenu()
         }
 
         btnMode.setOnClickListener { v ->
-            v.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+            v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
             touchMode = !touchMode
-            btnMode.text = if (touchMode) "Touch" else "Trackpad"
-            val modeLabel = if (touchMode) "TOUCH" else "TRACKPAD"
-            tvHud.text = "-- FPS • $modeLabel"
+            btnMode.text = if (touchMode) "Touch" else "Pad"
+            resetAutoHide()
+        }
+
+        btnGameMode.setOnClickListener { v ->
+            v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            gameMode = !gameMode
+            btnGameMode.text = if (gameMode) "Game: ON" else "Game: OFF"
+            gameOverlay.visibility = if (gameMode) View.VISIBLE else View.GONE
+            if (gameMode) {
+                gameOverlay.bringToFront()
+                edgeMenu.bringToFront()
+                btnEdgeHandle.bringToFront()
+            }
             resetAutoHide()
         }
 
         btnKeyboard.setOnClickListener { v ->
-            v.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+            v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
             collapseEdgeMenu()
             openSoftKeyboard()
         }
 
         btnClose.setOnClickListener { v ->
-            v.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+            v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
             finish()
         }
+
+        // Special key buttons inside slim side panel
+        bindQuickKey(R.id.btnEsc, VK_ESCAPE)
+        bindQuickKey(R.id.btnWin, VK_LWIN)
+        bindQuickKey(R.id.btnTab, VK_TAB)
+        bindQuickCombo(R.id.btnAltTab, VK_MENU, VK_TAB)
+        bindQuickCombo(R.id.btnCopyKey, VK_CONTROL, VK_C)
+        bindQuickCombo(R.id.btnPasteKey, VK_CONTROL, VK_V)
+
+        // Game console hold/release buttons (Minecraft / FPS ready!)
+        bindHoldKey(R.id.btnKeyW, VK_W)
+        bindHoldKey(R.id.btnKeyA, VK_A)
+        bindHoldKey(R.id.btnKeyS, VK_S)
+        bindHoldKey(R.id.btnKeyD, VK_D)
+        bindHoldKey(R.id.btnGameJump, VK_SPACE)
+        bindHoldKey(R.id.btnGameShift, VK_SHIFT)
+        bindHoldMouse(R.id.btnGameLmb, isRight = false)
+        bindHoldMouse(R.id.btnGameRmb, isRight = true)
 
         setupHiddenKeyboardInput()
 
         surfaceView.holder.addCallback(this)
         surfaceView.setOnTouchListener { _, ev ->
             handleTouch(ev)
+            true
+        }
+    }
+
+    private fun bindQuickKey(id: Int, vk: Int) {
+        findViewById<Button>(id).setOnClickListener { v ->
+            v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            sendEvent(EVT_KEY, vk, 0, 0, 0)
+            resetAutoHide()
+        }
+    }
+
+    private fun bindQuickCombo(id: Int, modVk: Int, keyVk: Int) {
+        findViewById<Button>(id).setOnClickListener { v ->
+            v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            sendEvent(EVT_KEY_COMBO, modVk, keyVk, 0, 0)
+            resetAutoHide()
+        }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun bindHoldKey(id: Int, vk: Int) {
+        findViewById<Button>(id).setOnTouchListener { v, ev ->
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                    v.alpha = 1f
+                    sendEvent(EVT_KEY_DOWN, vk, 0, 0, 0)
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    v.alpha = 0.72f
+                    sendEvent(EVT_KEY_UP, vk, 0, 0, 0)
+                }
+            }
+            true
+        }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun bindHoldMouse(id: Int, isRight: Boolean) {
+        findViewById<Button>(id).setOnTouchListener { v, ev ->
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                    v.alpha = 1f
+                    if (isRight) {
+                        sendEvent(EVT_RIGHT_CLICK, 32767, 32767, 0, 0)
+                    } else {
+                        sendEvent(EVT_DOWN, 32767, 32767, 0, 0)
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    v.alpha = 0.75f
+                    if (!isRight) sendEvent(EVT_UP, 32767, 32767, 0, 0)
+                }
+            }
             true
         }
     }
@@ -192,14 +318,10 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
                 val cur = s.toString()
                 if (cur.length > lastTypedText.length) {
                     val added = cur.substring(lastTypedText.length)
-                    for (ch in added) {
-                        sendEvent(EVT_UNICODE, ch.code, 0, 0, 0)
-                    }
+                    for (ch in added) sendEvent(EVT_UNICODE, ch.code, 0, 0, 0)
                 } else if (cur.length < lastTypedText.length) {
                     val removed = lastTypedText.length - cur.length
-                    for (i in 0 until removed) {
-                        sendEvent(EVT_KEY, VK_BACK, 0, 0, 0)
-                    }
+                    for (i in 0 until removed) sendEvent(EVT_KEY, VK_BACK, 0, 0, 0)
                 }
                 lastTypedText = cur
             }
@@ -221,6 +343,7 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
 
     private fun openSoftKeyboard() {
         keyboardBar.visibility = View.VISIBLE
+        keyboardBar.bringToFront()
         etHiddenKey.requestFocus()
         val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
         imm.showSoftInput(etHiddenKey, InputMethodManager.SHOW_IMPLICIT)
@@ -241,35 +364,36 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
         edgeExpanded = true
         btnEdgeHandle.text = "›"
         btnEdgeHandle.alpha = 0.95f
+        edgeMenu.visibility = View.VISIBLE
         edgeMenu.bringToFront()
         btnEdgeHandle.bringToFront()
-        edgeMenu.visibility = View.VISIBLE
+        edgeMenu.requestLayout()
         edgeMenu.alpha = 0f
-        edgeMenu.translationX = 160f
+        edgeMenu.translationX = 120f
         edgeMenu.animate()
             .alpha(1f)
             .translationX(0f)
-            .setDuration(240)
-            .setInterpolator(android.view.animation.DecelerateInterpolator())
+            .setDuration(200)
+            .setInterpolator(DecelerateInterpolator())
             .start()
         resetAutoHide()
     }
 
     private fun resetAutoHide() {
         mainHandler.removeCallbacks(autoHideEdgeRunnable)
-        mainHandler.postDelayed(autoHideEdgeRunnable, 4000)
+        mainHandler.postDelayed(autoHideEdgeRunnable, 5500)
     }
 
     private fun collapseEdgeMenu() {
         edgeExpanded = false
         mainHandler.removeCallbacks(autoHideEdgeRunnable)
         btnEdgeHandle.text = "‹"
-        btnEdgeHandle.alpha = 0.65f
+        btnEdgeHandle.alpha = 0.78f
         edgeMenu.animate()
             .alpha(0f)
-            .translationX(160f)
-            .setDuration(200)
-            .setInterpolator(android.view.animation.AccelerateInterpolator())
+            .translationX(120f)
+            .setDuration(180)
+            .setInterpolator(AccelerateInterpolator())
             .withEndAction { edgeMenu.visibility = View.GONE }
             .start()
     }
@@ -292,16 +416,20 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
 
     override fun surfaceCreated(holder: SurfaceHolder) {
         surfaceReady = true
+        currentHolder = holder
         if (!running) {
             running = true
             mainHandler.postDelayed(fpsRunnable, 1000)
             startInputLoop()
             startAudioLoop()
-            startVideoLoop(holder)
+            startMicLoop()
+            startVideoLoop()
         }
     }
 
-    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {}
+    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+        currentHolder = holder
+    }
 
     override fun surfaceDestroyed(holder: SurfaceHolder) {
         surfaceReady = false
@@ -321,11 +449,12 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
         try { videoSocket?.close() } catch (_: Exception) {}
         try { inputSocket?.close() } catch (_: Exception) {}
         try { audioSocket?.close() } catch (_: Exception) {}
-        try { audioTrack?.stop() } catch (_: Exception) {}
-        try { audioTrack?.release() } catch (_: Exception) {}
+        try { micSocket?.close() } catch (_: Exception) {}
+        try { audioTrack?.stop(); audioTrack?.release() } catch (_: Exception) {}
+        try { audioRecord?.stop(); audioRecord?.release() } catch (_: Exception) {}
         audioTrack = null
-        try { codec?.stop() } catch (_: Exception) {}
-        try { codec?.release() } catch (_: Exception) {}
+        audioRecord = null
+        try { codec?.stop(); codec?.release() } catch (_: Exception) {}
         codec = null
     }
 
@@ -333,6 +462,10 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
         runOnUiThread {
             tvOverlay.text = msg
             tvOverlay.visibility = if (visible) View.VISIBLE else View.GONE
+            if (visible) {
+                tvOverlay.bringToFront()
+                btnEdgeHandle.bringToFront()
+            }
         }
     }
 
@@ -355,11 +488,29 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
     }
 
     private fun handleTouch(ev: MotionEvent) {
+        if (gameMode) {
+            // Minecraft / 3D FPS camera look via relative mouse deltas
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    lastLookX = ev.x
+                    lastLookY = ev.y
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = ((ev.x - lastLookX) * 1.8f).toInt()
+                    val dy = ((ev.y - lastLookY) * 1.8f).toInt()
+                    if (dx != 0 || dy != 0) {
+                        sendEvent(EVT_REL_MOVE, 0, 0, dx.coerceIn(-400, 400), dy.coerceIn(-400, 400))
+                        lastLookX = ev.x
+                        lastLookY = ev.y
+                    }
+                }
+            }
+            return
+        }
+
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                if (keyboardBar.visibility == View.VISIBLE) {
-                    hideSoftKeyboard()
-                }
+                if (keyboardBar.visibility == View.VISIBLE) hideSoftKeyboard()
                 twoFingerActive = false
                 longPressTriggered = false
                 isMoving = false
@@ -374,7 +525,6 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
                 val now = System.currentTimeMillis()
                 val nearLast = abs(ev.x - lastTapX) < 42f && abs(ev.y - lastTapY) < 42f
                 if (now - lastTapUpTime < 340L && nearLast) {
-                    // Double-tap-and-drag! Hold left mouse button down for Windows selection box / drag
                     isDragHolding = true
                     val (nx, ny) = mapToNorm(lastTapX, lastTapY)
                     sendEvent(EVT_DOWN, nx, ny, 0, 0)
@@ -402,7 +552,6 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
             MotionEvent.ACTION_MOVE -> {
                 if (longPressTriggered) return
                 if (isDragHolding) {
-                    // Actively dragging with left button held down (blue selection box, window drag, text select!)
                     val (nx, ny) = mapToNorm(ev.x, ev.y)
                     sendEvent(EVT_MOVE, nx, ny, 0, 0)
                     return
@@ -423,7 +572,6 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
 
                 if (isMoving) {
                     if (touchMode || twoFingerActive) {
-                        // Smooth throttled scrolling (16ms batching -> zero lag)
                         accScrollY += (curY - lastScrollY)
                         accScrollX += (lastScrollX - curX)
                         lastScrollY = curY
@@ -439,7 +587,6 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
                             lastScrollSentMs = now
                         }
                     } else {
-                        // Trackpad mode: move cursor freely without clicking
                         val (nx, ny) = mapToNorm(ev.x, ev.y)
                         sendEvent(EVT_MOVE, nx, ny, 0, 0)
                     }
@@ -448,7 +595,6 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 mainHandler.removeCallbacks(longPressRunnable)
                 if (isDragHolding) {
-                    // Release left button cleanly (finishes selection box OR completes 2nd click of double-click!)
                     val (nx, ny) = mapToNorm(ev.x, ev.y)
                     sendEvent(EVT_UP, nx, ny, 0, 0)
                     isDragHolding = false
@@ -476,12 +622,72 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
         }
     }
 
+    private fun startMicLoop() {
+        thread(name = "MirrorTouch-Mic") {
+            while (running) {
+                if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                    Thread.sleep(2000)
+                    continue
+                }
+                try {
+                    val sampleRate = 48000
+                    val channels = 1
+                    val minBuf = AudioRecord.getMinBufferSize(
+                        sampleRate,
+                        AudioFormat.CHANNEL_IN_MONO,
+                        AudioFormat.ENCODING_PCM_16BIT
+                    ).coerceAtLeast(2048)
+
+                    val rec = AudioRecord(
+                        MediaRecorder.AudioSource.MIC,
+                        sampleRate,
+                        AudioFormat.CHANNEL_IN_MONO,
+                        AudioFormat.ENCODING_PCM_16BIT,
+                        minBuf
+                    )
+                    if (rec.state != AudioRecord.STATE_INITIALIZED) {
+                        rec.release()
+                        Thread.sleep(2000)
+                        continue
+                    }
+
+                    val sock = Socket()
+                    sock.tcpNoDelay = true
+                    sock.keepAlive = true
+                    sock.connect(InetSocketAddress(host, MIC_PORT), 4000)
+                    micSocket = sock
+                    audioRecord = rec
+
+                    val dos = DataOutputStream(sock.getOutputStream())
+                    dos.writeInt(sampleRate)
+                    dos.writeInt(channels)
+                    dos.flush()
+
+                    rec.startRecording()
+                    val buf = ByteArray(1024)
+                    while (running) {
+                        val read = rec.read(buf, 0, buf.size)
+                        if (read > 0) {
+                            dos.write(buf, 0, read)
+                        }
+                    }
+                } catch (_: Exception) {
+                    try { micSocket?.close() } catch (_: Exception) {}
+                    try { audioRecord?.stop(); audioRecord?.release() } catch (_: Exception) {}
+                    audioRecord = null
+                    if (running) Thread.sleep(1500)
+                }
+            }
+        }
+    }
+
     private fun startAudioLoop() {
         thread(name = "MirrorTouch-Audio") {
             while (running) {
                 try {
                     val sock = Socket()
                     sock.tcpNoDelay = true
+                    sock.keepAlive = true
                     sock.connect(InetSocketAddress(host, AUDIO_PORT), 4000)
                     audioSocket = sock
 
@@ -525,8 +731,7 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
                     }
                 } catch (_: Exception) {
                     try { audioSocket?.close() } catch (_: Exception) {}
-                    try { audioTrack?.stop() } catch (_: Exception) {}
-                    try { audioTrack?.release() } catch (_: Exception) {}
+                    try { audioTrack?.stop(); audioTrack?.release() } catch (_: Exception) {}
                     audioTrack = null
                     if (running) Thread.sleep(1500)
                 }
@@ -540,6 +745,7 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
                 try {
                     val sock = Socket()
                     sock.tcpNoDelay = true
+                    sock.keepAlive = true
                     sock.connect(InetSocketAddress(host, INPUT_PORT), 4000)
                     inputSocket = sock
                     inputOut = sock.getOutputStream()
@@ -557,84 +763,101 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
         }
     }
 
-    private fun startVideoLoop(holder: SurfaceHolder) {
+    private fun startVideoLoop() {
         thread(name = "MirrorTouch-Video") {
-            try {
-                setStatus("Connecting to $host:$VIDEO_PORT...")
-                val sock = Socket()
-                sock.tcpNoDelay = true
-                sock.receiveBufferSize = 512 * 1024
-                sock.connect(InetSocketAddress(host, VIDEO_PORT), 5000)
-                videoSocket = sock
-
-                val dis = DataInputStream(BufferedInputStream(sock.getInputStream(), 65536))
-                streamW = dis.readInt()
-                streamH = dis.readInt()
-                val fps = dis.readInt()
-
-                setStatus("Starting GPU decoder (${streamW}x${streamH}@${fps})...")
-
-                val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, streamW, streamH)
-                format.setInteger(MediaFormat.KEY_FRAME_RATE, fps)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    format.setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
-                }
-                format.setInteger(MediaFormat.KEY_PRIORITY, 0)
-
-                val decoder = MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
-                decoder.configure(format, holder.surface, null, 0)
-                decoder.start()
-                codec = decoder
-
-                setStatus("", false)
-
-                val drainThread = thread(name = "MirrorTouch-Drain") {
-                    val info = MediaCodec.BufferInfo()
-                    while (running) {
-                        try {
-                            val outIdx = decoder.dequeueOutputBuffer(info, 10000)
-                            if (outIdx >= 0) {
-                                decoder.releaseOutputBuffer(outIdx, true)
-                                frameCounter.incrementAndGet()
-                            }
-                        } catch (_: Exception) {
-                            break
-                        }
-                    }
-                }
-
-                val readBuf = ByteArray(65536)
-                var acc = ByteArray(0)
-
-                while (running) {
-                    val n = dis.read(readBuf)
-                    if (n <= 0) break
-
-                    val merged = ByteArray(acc.size + n)
-                    System.arraycopy(acc, 0, merged, 0, acc.size)
-                    System.arraycopy(readBuf, 0, merged, acc.size, n)
-
-                    val startPositions = findStartCodes(merged)
-                    if (startPositions.size >= 2) {
-                        for (i in 0 until startPositions.size - 1) {
-                            val s = startPositions[i]
-                            val e = startPositions[i + 1]
-                            feedDecoder(decoder, merged.copyOfRange(s, e))
-                        }
-                        acc = merged.copyOfRange(startPositions.last(), merged.size)
+            var attempt = 0
+            while (running && surfaceReady) {
+                val holder = currentHolder ?: break
+                var drainThread: Thread? = null
+                try {
+                    if (attempt == 0) {
+                        setStatus("Connecting to $host:$VIDEO_PORT...")
                     } else {
-                        acc = merged
-                        if (acc.size > 2 * 1024 * 1024) {
-                            feedDecoder(decoder, acc)
-                            acc = ByteArray(0)
+                        setStatus("Reconnecting to $host... (#$attempt)")
+                    }
+                    attempt++
+
+                    val sock = Socket()
+                    sock.tcpNoDelay = true
+                    sock.keepAlive = true
+                    sock.soTimeout = 5000
+                    sock.receiveBufferSize = 512 * 1024
+                    sock.connect(InetSocketAddress(host, VIDEO_PORT), 4000)
+                    videoSocket = sock
+
+                    val dis = DataInputStream(BufferedInputStream(sock.getInputStream(), 65536))
+                    streamW = dis.readInt()
+                    streamH = dis.readInt()
+                    val fps = dis.readInt()
+
+                    val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, streamW, streamH)
+                    format.setInteger(MediaFormat.KEY_FRAME_RATE, fps)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        format.setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
+                    }
+                    format.setInteger(MediaFormat.KEY_PRIORITY, 0)
+
+                    val decoder = MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+                    decoder.configure(format, holder.surface, null, 0)
+                    decoder.start()
+                    codec = decoder
+
+                    attempt = 0
+                    setStatus("", false)
+
+                    drainThread = thread(name = "MirrorTouch-Drain") {
+                        val info = MediaCodec.BufferInfo()
+                        while (running && codec === decoder) {
+                            try {
+                                val outIdx = decoder.dequeueOutputBuffer(info, 10000)
+                                if (outIdx >= 0) {
+                                    decoder.releaseOutputBuffer(outIdx, true)
+                                    frameCounter.incrementAndGet()
+                                }
+                            } catch (_: Exception) {
+                                break
+                            }
                         }
                     }
+
+                    val readBuf = ByteArray(65536)
+                    var acc = ByteArray(0)
+
+                    while (running && surfaceReady) {
+                        val n = dis.read(readBuf)
+                        if (n <= 0) break
+
+                        val merged = ByteArray(acc.size + n)
+                        System.arraycopy(acc, 0, merged, 0, acc.size)
+                        System.arraycopy(readBuf, 0, merged, acc.size, n)
+
+                        val startPositions = findStartCodes(merged)
+                        if (startPositions.size >= 2) {
+                            for (i in 0 until startPositions.size - 1) {
+                                val s = startPositions[i]
+                                val e = startPositions[i + 1]
+                                feedDecoder(decoder, merged.copyOfRange(s, e))
+                            }
+                            acc = merged.copyOfRange(startPositions.last(), merged.size)
+                        } else {
+                            acc = merged
+                            if (acc.size > 2 * 1024 * 1024) {
+                                feedDecoder(decoder, acc)
+                                acc = ByteArray(0)
+                            }
+                        }
+                    }
+                } catch (_: Exception) {
+                    // Brief Wi-Fi drop — keep retrying automatically!
+                } finally {
+                    drainThread?.interrupt()
+                    try { videoSocket?.close() } catch (_: Exception) {}
+                    try { codec?.stop(); codec?.release() } catch (_: Exception) {}
+                    codec = null
                 }
 
-                drainThread.interrupt()
-            } catch (e: Exception) {
-                if (running) {
-                    setStatus("Connection error: ${e.message}\nTap ‹ on right edge to disconnect.")
+                if (running && surfaceReady) {
+                    Thread.sleep(1000)
                 }
             }
         }
