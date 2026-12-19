@@ -11,6 +11,23 @@
         android:layout_height="match_parent"
         android:layout_gravity="center" />
 
+    <!-- Subtle top-left live FPS & mode badge -->
+    <TextView
+        android:id="@+id/tvHud"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|start"
+        android:layout_margin="12dp"
+        android:alpha="0.7"
+        android:background="@drawable/bg_edge_handle"
+        android:paddingHorizontal="12dp"
+        android:paddingVertical="5dp"
+        android:text="-- FPS • TOUCH"
+        android:textColor="#E2E8F0"
+        android:textSize="11sp"
+        android:textStyle="bold"
+        android:visibility="gone" />
+
     <TextView
         android:id="@+id/tvOverlay"
         android:layout_width="wrap_content"
@@ -23,36 +40,85 @@
         android:textColor="#FFFFFF"
         android:textSize="15sp" />
 
+    <!-- Hidden EditText used to capture soft keyboard input cleanly -->
+    <EditText
+        android:id="@+id/etHiddenKey"
+        android:layout_width="1dp"
+        android:layout_height="1dp"
+        android:alpha="0"
+        android:imeOptions="flagNoExtractUi|actionDone"
+        android:inputType="textNoSuggestions"
+        android:importantForAutofill="no" />
+
     <!-- Clean tiny edge handle pinned to right middle -->
     <TextView
         android:id="@+id/btnEdgeHandle"
         android:layout_width="28dp"
-        android:layout_height="64dp"
+        android:layout_height="68dp"
         android:layout_gravity="center_vertical|end"
         android:alpha="0.65"
         android:background="@drawable/bg_edge_handle"
-        android:elevation="10dp"
+        android:elevation="12dp"
         android:gravity="center"
         android:text="‹"
         android:textColor="#FFFFFF"
         android:textSize="24sp"
         android:textStyle="bold" />
 
-    <!-- Clean floating Disconnect pill that pops out cleanly beside the handle -->
-    <Button
-        android:id="@+id/btnClose"
+    <!-- Commercial floating action pill panel (pops out cleanly on tap) -->
+    <LinearLayout
+        android:id="@+id/edgeMenu"
         android:layout_width="wrap_content"
-        android:layout_height="44dp"
+        android:layout_height="wrap_content"
         android:layout_gravity="center_vertical|end"
-        android:layout_marginEnd="36dp"
-        android:backgroundTint="#EF4444"
+        android:layout_marginEnd="34dp"
+        android:background="@drawable/bg_card"
         android:elevation="14dp"
-        android:paddingHorizontal="18dp"
-        android:text="✕  Disconnect"
-        android:textAllCaps="false"
-        android:textColor="#FFFFFF"
-        android:textSize="14sp"
-        android:textStyle="bold"
-        android:visibility="gone" />
+        android:gravity="center"
+        android:orientation="vertical"
+        android:padding="10dp"
+        android:visibility="gone">
+
+        <Button
+            android:id="@+id/btnMode"
+            android:layout_width="136dp"
+            android:layout_height="40dp"
+            android:backgroundTint="#1E293B"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:text="Mode: Touch"
+            android:textAllCaps="false"
+            android:textColor="#93C5FD"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/btnKeyboard"
+            android:layout_width="136dp"
+            android:layout_height="40dp"
+            android:layout_marginTop="6dp"
+            android:backgroundTint="#1E293B"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:text="⌨  Keyboard"
+            android:textAllCaps="false"
+            android:textColor="#FFFFFF"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/btnClose"
+            android:layout_width="136dp"
+            android:layout_height="40dp"
+            android:layout_marginTop="6dp"
+            android:backgroundTint="#EF4444"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:text="✕  Disconnect"
+            android:textAllCaps="false"
+            android:textColor="#FFFFFF"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+    </LinearLayout>
 
 </FrameLayout>

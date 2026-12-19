@@ -32,6 +32,7 @@ EVT_UP = 2
 EVT_RIGHT_CLICK = 3
 EVT_SCROLL = 4
 EVT_KEY = 5
+EVT_UNICODE = 6  # UTF-16 code unit in nx for direct tablet keyboard typing
 
 # ---------------------------------------------------------------------------
 # Windows DPI awareness & Win32 SendInput
@@ -80,6 +81,7 @@ MOUSEEVENTF_ABSOLUTE = 0x8000
 MOUSEEVENTF_VIRTUALDESK = 0x4000
 
 KEYEVENTF_KEYUP = 0x0002
+KEYEVENTF_UNICODE = 0x0004
 
 class MOUSEINPUT(ctypes.Structure):
     _fields_ = [
@@ -120,6 +122,14 @@ def _send_key(vk):
     arr = (INPUT * 2)(down, up)
     user32.SendInput(2, arr, ctypes.sizeof(INPUT))
 
+def _send_unicode(code_unit):
+    down = INPUT(type=INPUT_KEYBOARD)
+    down.ki = KEYBDINPUT(wVk=0, wScan=code_unit, dwFlags=KEYEVENTF_UNICODE, time=0, dwExtraInfo=None)
+    up = INPUT(type=INPUT_KEYBOARD)
+    up.ki = KEYBDINPUT(wVk=0, wScan=code_unit, dwFlags=KEYEVENTF_UNICODE | KEYEVENTF_KEYUP, time=0, dwExtraInfo=None)
+    arr = (INPUT * 2)(down, up)
+    user32.SendInput(2, arr, ctypes.sizeof(INPUT))
+
 def move_mouse_norm(nx, ny):
     # nx, ny in 0..65535 -> exact pixel position on primary monitor
     sw, sh = get_screen_size()
@@ -155,6 +165,8 @@ def handle_input_event(evt_type, nx, ny, dx, dy):
             _send_mouse(0, 0, MOUSEEVENTF_HWHEEL, ctypes.wintypes.DWORD(dx))
     elif evt_type == EVT_KEY:
         _send_key(nx)
+    elif evt_type == EVT_UNICODE:
+        _send_unicode(nx)
 
 # ---------------------------------------------------------------------------
 # FFmpeg discovery & command builder
@@ -176,27 +188,44 @@ def find_ffmpeg():
             return matches[0]
     return None
 
-def build_ffmpeg_cmd(ffmpeg_exe, width, height, use_nvenc=True):
+def build_ffmpeg_cmd(ffmpeg_exe, width, height, use_nvenc=True, use_ddagrab=False):
     # Ensure even dimensions for H.264 yuv420p
     w = width - (width % 2)
     h = height - (height % 2)
 
-    base = [
-        ffmpeg_exe,
-        "-hide_banner",
-        "-loglevel", "warning",
-        "-fflags", "nobuffer",
-        "-flags", "low_delay",
-        "-f", "gdigrab",
-        "-framerate", str(FPS),
-        "-draw_mouse", "1",
-        "-offset_x", "0",
-        "-offset_y", "0",
-        "-video_size", f"{w}x{h}",
-        "-i", "desktop",
-        "-an",
-        "-vf", f"scale={w}:{h}",
-    ]
+    if use_ddagrab:
+        # DXGI Desktop Duplication (GPU VRAM capture — Sunshine/Parsec style)
+        input_args = [
+            ffmpeg_exe,
+            "-hide_banner",
+            "-loglevel", "warning",
+            "-fflags", "nobuffer",
+            "-flags", "low_delay",
+            "-f", "lavfi",
+            "-i", f"ddagrab=output_idx=0:framerate={FPS}:draw_mouse=1",
+            "-an",
+            "-vf", f"hwdownload,format=bgra,scale={w}:{h}",
+        ]
+    else:
+        # GDI grab fallback (compatible with all hybrid Optimus laptops)
+        input_args = [
+            ffmpeg_exe,
+            "-hide_banner",
+            "-loglevel", "warning",
+            "-fflags", "nobuffer",
+            "-flags", "low_delay",
+            "-f", "gdigrab",
+            "-framerate", str(FPS),
+            "-draw_mouse", "1",
+            "-offset_x", "0",
+            "-offset_y", "0",
+            "-video_size", f"{w}x{h}",
+            "-i", "desktop",
+            "-an",
+            "-vf", f"scale={w}:{h}",
+        ]
+
+    base = input_args
 
     if use_nvenc:
         enc = [
@@ -287,6 +316,18 @@ def discovery_server():
 # ---------------------------------------------------------------------------
 # Video streaming server
 # ---------------------------------------------------------------------------
+def test_ddagrab(ffmpeg_exe):
+    try:
+        res = subprocess.run(
+            [ffmpeg_exe, "-hide_banner", "-f", "lavfi", "-i", "ddagrab=output_idx=0:framerate=30",
+             "-vf", "hwdownload,format=bgra", "-frames:v", "1", "-f", "null", "-"],
+            capture_output=True,
+            timeout=4,
+        )
+        return res.returncode == 0
+    except Exception:
+        return False
+
 def handle_video_client(conn, addr, ffmpeg_exe, use_nvenc):
     print(f"[Video] Client connected: {addr[0]}:{addr[1]}")
     conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
@@ -306,9 +347,11 @@ def handle_video_client(conn, addr, ffmpeg_exe, use_nvenc):
         conn.close()
         return
 
-    cmd = build_ffmpeg_cmd(ffmpeg_exe, w, h, use_nvenc=use_nvenc)
+    use_ddagrab = test_ddagrab(ffmpeg_exe)
+    cmd = build_ffmpeg_cmd(ffmpeg_exe, w, h, use_nvenc=use_nvenc, use_ddagrab=use_ddagrab)
     enc_label = "NVIDIA NVENC" if use_nvenc else "CPU libx264"
-    print(f"[Video] Streaming {w}x{h}@{FPS}fps via {enc_label}...")
+    cap_label = "DXGI GPU" if use_ddagrab else "GDI"
+    print(f"[Video] Streaming {w}x{h}@{FPS}fps via {cap_label} + {enc_label}...")
 
     proc = subprocess.Popen(
         cmd,

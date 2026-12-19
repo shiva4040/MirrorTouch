@@ -1,12 +1,16 @@
 package com.touchlink.app
 
 import android.annotation.SuppressLint
+import android.content.Context
 import android.media.MediaCodec
 import android.media.MediaFormat
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.text.Editable
+import android.text.TextWatcher
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -14,7 +18,9 @@ import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
+import android.view.inputmethod.InputMethodManager
 import android.widget.Button
+import android.widget.EditText
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import java.io.BufferedInputStream
@@ -24,6 +30,7 @@ import java.net.InetSocketAddress
 import java.net.Socket
 import java.nio.ByteBuffer
 import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 import kotlin.math.abs
 
@@ -38,14 +45,22 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
         private const val EVT_UP: Byte = 2
         private const val EVT_RIGHT_CLICK: Byte = 3
         private const val EVT_SCROLL: Byte = 4
+        private const val EVT_KEY: Byte = 5
+        private const val EVT_UNICODE: Byte = 6
+
+        private const val VK_BACK = 0x08
+        private const val VK_RETURN = 0x0D
     }
 
     private lateinit var surfaceView: SurfaceView
     private lateinit var tvOverlay: TextView
-    private lateinit var btnClose: Button
+    private lateinit var tvHud: TextView
     private lateinit var btnEdgeHandle: TextView
-    private var edgeExpanded = false
-    private val autoHideEdgeRunnable = Runnable { collapseEdgeBar() }
+    private lateinit var edgeMenu: View
+    private lateinit var btnMode: Button
+    private lateinit var btnKeyboard: Button
+    private lateinit var btnClose: Button
+    private lateinit var etHiddenKey: EditText
 
     private var host: String = ""
     @Volatile private var running = false
@@ -57,19 +72,31 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
     private var codec: MediaCodec? = null
 
     private val inputQueue = LinkedBlockingQueue<ByteArray>(512)
+    private val frameCounter = AtomicInteger(0)
 
     private var streamW = 1920
     private var streamH = 1080
 
-    // True Tablet Touch Mode:
-    // - 1-finger tap      -> Left Click at exact spot
-    // - 1-finger swipe    -> Smooth scroll (like a phone/tablet!)
-    // - Long-press (0.5s) -> Right Click (Copy / Paste menu)
-    // - 2-finger tap      -> Right Click
+    // Mode: true = Direct Tablet Touch, false = Trackpad Cursor Mode
+    private var touchMode = true
+    private var edgeExpanded = false
+
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val autoHideEdgeRunnable = Runnable { collapseEdgeMenu() }
+    private val fpsRunnable = object : Runnable {
+        override fun run() {
+            if (!running) return
+            val fps = frameCounter.getAndSet(0)
+            val modeLabel = if (touchMode) "TOUCH" else "TRACKPAD"
+            tvHud.text = "$fps FPS • $modeLabel"
+            mainHandler.postDelayed(this, 1000)
+        }
+    }
+
+    // Touch gesture state
     private var downX = 0f
     private var downY = 0f
-    private var isScrolling = false
+    private var isMoving = false
     private var longPressTriggered = false
     private var twoFingerActive = false
     private var lastScrollY = 0f
@@ -77,8 +104,9 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
     private var accScrollY = 0f
     private var accScrollX = 0f
     private var lastScrollSentMs = 0L
+
     private val longPressRunnable = Runnable {
-        if (!twoFingerActive && !isScrolling) {
+        if (!twoFingerActive && !isMoving) {
             longPressTriggered = true
             val (nx, ny) = mapToNorm(downX, downY)
             sendEvent(EVT_RIGHT_CLICK, nx, ny, 0, 0)
@@ -95,41 +123,103 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
         host = intent.getStringExtra("host") ?: "192.168.137.1"
         surfaceView = findViewById(R.id.surfaceView)
         tvOverlay = findViewById(R.id.tvOverlay)
-        btnClose = findViewById(R.id.btnClose)
+        tvHud = findViewById(R.id.tvHud)
         btnEdgeHandle = findViewById(R.id.btnEdgeHandle)
+        edgeMenu = findViewById(R.id.edgeMenu)
+        btnMode = findViewById(R.id.btnMode)
+        btnKeyboard = findViewById(R.id.btnKeyboard)
+        btnClose = findViewById(R.id.btnClose)
+        etHiddenKey = findViewById(R.id.etHiddenKey)
 
-        btnClose.setOnClickListener { finish() }
         btnEdgeHandle.setOnClickListener {
-            if (edgeExpanded) collapseEdgeBar() else expandEdgeBar()
+            if (edgeExpanded) collapseEdgeMenu() else expandEdgeMenu()
         }
 
-        surfaceView.holder.addCallback(this)
+        btnMode.setOnClickListener {
+            touchMode = !touchMode
+            btnMode.text = if (touchMode) "Mode: Touch" else "Mode: Trackpad"
+            val modeLabel = if (touchMode) "TOUCH" else "TRACKPAD"
+            tvHud.text = "-- FPS • $modeLabel"
+            resetAutoHide()
+        }
 
+        btnKeyboard.setOnClickListener {
+            collapseEdgeMenu()
+            openSoftKeyboard()
+        }
+
+        btnClose.setOnClickListener { finish() }
+
+        setupHiddenKeyboardInput()
+
+        surfaceView.holder.addCallback(this)
         surfaceView.setOnTouchListener { _, ev ->
             handleTouch(ev)
             true
         }
     }
 
-    private fun expandEdgeBar() {
+    private fun setupHiddenKeyboardInput() {
+        etHiddenKey.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                if (!s.isNullOrEmpty() && count > 0) {
+                    val inserted = s.subSequence(start, start + count)
+                    for (ch in inserted) {
+                        sendEvent(EVT_UNICODE, ch.code, 0, 0, 0)
+                    }
+                    etHiddenKey.setText("")
+                }
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        })
+
+        etHiddenKey.setOnKeyListener { _, keyCode, event ->
+            if (event.action == KeyEvent.ACTION_DOWN) {
+                when (keyCode) {
+                    KeyEvent.KEYCODE_DEL -> {
+                        sendEvent(EVT_KEY, VK_BACK, 0, 0, 0)
+                        return@setOnKeyListener true
+                    }
+                    KeyEvent.KEYCODE_ENTER -> {
+                        sendEvent(EVT_KEY, VK_RETURN, 0, 0, 0)
+                        return@setOnKeyListener true
+                    }
+                }
+            }
+            false
+        }
+    }
+
+    private fun openSoftKeyboard() {
+        etHiddenKey.requestFocus()
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+        imm.showSoftInput(etHiddenKey, InputMethodManager.SHOW_FORCED)
+    }
+
+    private fun expandEdgeMenu() {
         edgeExpanded = true
         btnEdgeHandle.text = "›"
         btnEdgeHandle.alpha = 0.95f
-        btnClose.visibility = View.VISIBLE
-        btnClose.alpha = 0f
-        btnClose.translationX = 48f
-        btnClose.animate().alpha(1f).translationX(0f).setDuration(180).start()
-        mainHandler.removeCallbacks(autoHideEdgeRunnable)
-        mainHandler.postDelayed(autoHideEdgeRunnable, 3500)
+        edgeMenu.visibility = View.VISIBLE
+        edgeMenu.alpha = 0f
+        edgeMenu.translationX = 40f
+        edgeMenu.animate().alpha(1f).translationX(0f).setDuration(180).start()
+        resetAutoHide()
     }
 
-    private fun collapseEdgeBar() {
+    private fun resetAutoHide() {
+        mainHandler.removeCallbacks(autoHideEdgeRunnable)
+        mainHandler.postDelayed(autoHideEdgeRunnable, 4000)
+    }
+
+    private fun collapseEdgeMenu() {
         edgeExpanded = false
         mainHandler.removeCallbacks(autoHideEdgeRunnable)
         btnEdgeHandle.text = "‹"
         btnEdgeHandle.alpha = 0.65f
-        btnClose.animate().alpha(0f).translationX(48f).setDuration(160).withEndAction {
-            btnClose.visibility = View.GONE
+        edgeMenu.animate().alpha(0f).translationX(40f).setDuration(150).withEndAction {
+            edgeMenu.visibility = View.GONE
         }.start()
     }
 
@@ -153,6 +243,7 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
         surfaceReady = true
         if (!running) {
             running = true
+            mainHandler.postDelayed(fpsRunnable, 1000)
             startInputLoop()
             startVideoLoop(holder)
         }
@@ -174,6 +265,7 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
         running = false
         mainHandler.removeCallbacks(longPressRunnable)
         mainHandler.removeCallbacks(autoHideEdgeRunnable)
+        mainHandler.removeCallbacks(fpsRunnable)
         try { videoSocket?.close() } catch (_: Exception) {}
         try { inputSocket?.close() } catch (_: Exception) {}
         try { codec?.stop() } catch (_: Exception) {}
@@ -185,6 +277,7 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
         runOnUiThread {
             tvOverlay.text = msg
             tvOverlay.visibility = if (visible) View.VISIBLE else View.GONE
+            if (!visible) tvHud.visibility = View.VISIBLE
         }
     }
 
@@ -211,11 +304,17 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
             MotionEvent.ACTION_DOWN -> {
                 twoFingerActive = false
                 longPressTriggered = false
-                isScrolling = false
+                isMoving = false
                 downX = ev.x
                 downY = ev.y
                 lastScrollY = ev.y
                 lastScrollX = ev.x
+                accScrollY = 0f
+                accScrollX = 0f
+                if (!touchMode) {
+                    val (nx, ny) = mapToNorm(ev.x, ev.y)
+                    sendEvent(EVT_MOVE, nx, ny, 0, 0)
+                }
                 mainHandler.postDelayed(longPressRunnable, 480)
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
@@ -233,45 +332,51 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
                 val dyTotal = abs(curY - downY)
                 val dxTotal = abs(curX - downX)
 
-                if (!isScrolling && (dyTotal > 18f || dxTotal > 18f)) {
+                if (!isMoving && (dyTotal > 16f || dxTotal > 16f)) {
                     mainHandler.removeCallbacks(longPressRunnable)
-                    isScrolling = true
-                    // Position cursor at touch point so scrolling affects the window under your finger
-                    val (nx, ny) = mapToNorm(downX, downY)
-                    sendEvent(EVT_MOVE, nx, ny, 0, 0)
+                    isMoving = true
+                    if (touchMode || twoFingerActive) {
+                        val (nx, ny) = mapToNorm(downX, downY)
+                        sendEvent(EVT_MOVE, nx, ny, 0, 0)
+                    }
                 }
 
-                if (isScrolling) {
-                    accScrollY += (curY - lastScrollY)
-                    accScrollX += (lastScrollX - curX)
-                    lastScrollY = curY
-                    lastScrollX = curX
+                if (isMoving) {
+                    if (touchMode || twoFingerActive) {
+                        // Smooth throttled scrolling (16ms batching -> zero lag)
+                        accScrollY += (curY - lastScrollY)
+                        accScrollX += (lastScrollX - curX)
+                        lastScrollY = curY
+                        lastScrollX = curX
 
-                    val now = System.currentTimeMillis()
-                    if (now - lastScrollSentMs >= 16 && (abs(accScrollY) >= 4f || abs(accScrollX) >= 4f)) {
-                        val wheelY = (accScrollY * 2.4f).toInt().coerceIn(-360, 360)
-                        val wheelX = (accScrollX * 2.4f).toInt().coerceIn(-360, 360)
-                        sendEvent(EVT_SCROLL, 0, 0, wheelX, wheelY)
-                        accScrollY = 0f
-                        accScrollX = 0f
-                        lastScrollSentMs = now
+                        val now = System.currentTimeMillis()
+                        if (now - lastScrollSentMs >= 16 && (abs(accScrollY) >= 4f || abs(accScrollX) >= 4f)) {
+                            val wheelY = (accScrollY * 2.4f).toInt().coerceIn(-360, 360)
+                            val wheelX = (accScrollX * 2.4f).toInt().coerceIn(-360, 360)
+                            sendEvent(EVT_SCROLL, 0, 0, wheelX, wheelY)
+                            accScrollY = 0f
+                            accScrollX = 0f
+                            lastScrollSentMs = now
+                        }
+                    } else {
+                        // Trackpad mode: move cursor freely without clicking
+                        val (nx, ny) = mapToNorm(ev.x, ev.y)
+                        sendEvent(EVT_MOVE, nx, ny, 0, 0)
                     }
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 mainHandler.removeCallbacks(longPressRunnable)
-                if (!longPressTriggered && !isScrolling) {
+                if (!longPressTriggered && !isMoving) {
                     val (nx, ny) = mapToNorm(ev.x, ev.y)
                     if (twoFingerActive) {
-                        // Quick 2-finger tap -> Right Click (Copy/Paste menu)
                         sendEvent(EVT_RIGHT_CLICK, nx, ny, 0, 0)
                     } else {
-                        // Clean single tap -> Left Click at exact spot
                         sendEvent(EVT_DOWN, nx, ny, 0, 0)
                         sendEvent(EVT_UP, nx, ny, 0, 0)
                     }
                 }
-                isScrolling = false
+                isMoving = false
                 twoFingerActive = false
                 accScrollY = 0f
                 accScrollX = 0f
@@ -280,7 +385,7 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
     }
 
     private fun startInputLoop() {
-        thread(name = "TouchLink-Input") {
+        thread(name = "MirrorTouch-Input") {
             while (running) {
                 try {
                     val sock = Socket()
@@ -303,7 +408,7 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
     }
 
     private fun startVideoLoop(holder: SurfaceHolder) {
-        thread(name = "TouchLink-Video") {
+        thread(name = "MirrorTouch-Video") {
             try {
                 setStatus("Connecting to $host:$VIDEO_PORT...")
                 val sock = Socket()
@@ -317,31 +422,30 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
                 streamH = dis.readInt()
                 val fps = dis.readInt()
 
-                setStatus("Starting hardware decoder (${streamW}x${streamH}@${fps})...")
+                setStatus("Starting GPU decoder (${streamW}x${streamH}@${fps})...")
 
                 val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, streamW, streamH)
                 format.setInteger(MediaFormat.KEY_FRAME_RATE, fps)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     format.setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
                 }
-                format.setInteger(MediaFormat.KEY_PRIORITY, 0) // Realtime priority
+                format.setInteger(MediaFormat.KEY_PRIORITY, 0)
 
                 val decoder = MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
                 decoder.configure(format, holder.surface, null, 0)
                 decoder.start()
                 codec = decoder
 
-                // Hide overlay once decoding starts
                 setStatus("", false)
 
-                // Separate drain thread for minimum latency
-                val drainThread = thread(name = "TouchLink-Drain") {
+                val drainThread = thread(name = "MirrorTouch-Drain") {
                     val info = MediaCodec.BufferInfo()
                     while (running) {
                         try {
                             val outIdx = decoder.dequeueOutputBuffer(info, 10000)
                             if (outIdx >= 0) {
                                 decoder.releaseOutputBuffer(outIdx, true)
+                                frameCounter.incrementAndGet()
                             }
                         } catch (_: Exception) {
                             break
@@ -349,10 +453,8 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
                     }
                 }
 
-                // Read Annex-B NAL units from TCP stream and feed directly into MediaCodec
                 val readBuf = ByteArray(65536)
                 var acc = ByteArray(0)
-                val nalQueue = ArrayList<ByteArray>(8)
 
                 while (running) {
                     val n = dis.read(readBuf)
@@ -367,13 +469,11 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
                         for (i in 0 until startPositions.size - 1) {
                             val s = startPositions[i]
                             val e = startPositions[i + 1]
-                            val nal = merged.copyOfRange(s, e)
-                            feedDecoder(decoder, nal)
+                            feedDecoder(decoder, merged.copyOfRange(s, e))
                         }
                         acc = merged.copyOfRange(startPositions.last(), merged.size)
                     } else {
                         acc = merged
-                        // Prevent unbounded growth if a single frame is huge
                         if (acc.size > 2 * 1024 * 1024) {
                             feedDecoder(decoder, acc)
                             acc = ByteArray(0)
@@ -384,7 +484,7 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
                 drainThread.interrupt()
             } catch (e: Exception) {
                 if (running) {
-                    setStatus("Connection error: ${e.message}\nTap X to return.")
+                    setStatus("Connection error: ${e.message}\nTap ‹ on right edge to disconnect.")
                 }
             }
         }
