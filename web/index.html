@@ -4,8 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>MirrorTouch — Wireless Touchscreen for Windows</title>
-  <meta name="description" content="A handcrafted, ultra-low-latency wireless touch display and speaker bridge for Windows and Android." />
-  <meta name="theme-color" content="#050506" />
+  <meta name="description" content="Connects like a physical cable, completely wireless. Hardware-encoded 1080p60 screen mirroring, touch, trackpad, keyboard, and WASAPI audio for Windows and Android." />
+  <meta name="theme-color" content="#f6f7f9" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
@@ -21,37 +21,38 @@
       <span class="logo-text">MirrorTouch</span>
     </a>
     <nav class="nav">
-      <a href="#system" class="haptic">System</a>
-      <a href="#setup" class="haptic">Setup</a>
+      <a href="#about" class="haptic">About</a>
+      <a href="#controls" class="haptic">Controls</a>
+      <a href="#system" class="haptic">Architecture</a>
+      <a href="#faq" class="haptic">FAQ</a>
       <a href="https://github.com/shiva4040/MirrorTouch" target="_blank" rel="noopener" class="haptic">GitHub ↗</a>
     </nav>
   </header>
 
   <main>
-    <!-- Hero with interactive 3D hardware rig -->
+    <!-- Compact Hero with interactive 3D hardware rig -->
     <section class="hero">
       <div class="hero-copy reveal">
         <p class="eyebrow">Built by Shiva · Direct 5 GHz · Offline Ready</p>
-        <h1>Your tablet.<br />Connects like a <em>physical</em> cable, completely wireless.</h1>
+        <h1>Connects like a <em>physical</em> cable, completely wireless.</h1>
         <p class="lead">
-          Hardware-encoded 1080p60 video, WASAPI speaker audio, native touch and trackpad modes,
-          and live tablet keyboard input over your laptop's own hotspot.
+          Hardware-encoded 1080p60 video, live WASAPI speaker audio, native touch and trackpad modes,
+          and tablet keyboard typing over your laptop's own hotspot.
         </p>
         <div class="actions">
           <a href="https://github.com/shiva4040/MirrorTouch/raw/main/MirrorTouch.apk" class="btn-solid haptic" download>
             Download APK
           </a>
-          <a href="#system" class="btn-link haptic">
-            Explore the architecture ↓
+          <a href="#about" class="btn-link haptic">
+            About MirrorTouch ↓
           </a>
         </div>
       </div>
 
-      <!-- Interactive 3D Scene (Mouse/Touch Tilt + Live Signal Beam) -->
+      <!-- Compact 3D Scene -->
       <div class="stage-wrap reveal">
-        <div class="scene" id="scene3d" aria-label="Interactive 3D MirrorTouch laptop and tablet preview">
+        <div class="scene" id="scene3d" aria-label="Interactive 3D MirrorTouch preview">
           <div class="rig" id="rig">
-            <!-- 3D Laptop -->
             <div class="laptop">
               <div class="laptop-lid">
                 <div class="laptop-screen">
@@ -66,14 +67,12 @@
               <div class="laptop-base"></div>
             </div>
 
-            <!-- Wireless Data Beam -->
             <div class="beam">
               <span class="pulse p1"></span>
               <span class="pulse p2"></span>
               <span class="pulse p3"></span>
             </div>
 
-            <!-- 3D Floating Tablet -->
             <div class="tablet" id="demoTablet">
               <div class="tablet-screen">
                 <div class="tablet-meta">
@@ -89,11 +88,10 @@
             </div>
           </div>
         </div>
-        <p class="stage-caption">Move pointer or tilt · Tap the tablet to trigger haptic feedback</p>
       </div>
     </section>
 
-    <!-- Single-row hardware spec strip -->
+    <!-- Specs strip -->
     <section class="specs reveal">
       <div class="spec">
         <span class="spec-val">DXGI</span>
@@ -113,7 +111,61 @@
       </div>
     </section>
 
-    <!-- Editorial Architecture Section -->
+    <!-- About MirrorTouch -->
+    <section id="about" class="section reveal">
+      <div class="section-grid">
+        <div>
+          <p class="eyebrow">About MirrorTouch</p>
+          <h2>Built for speed, privacy, and zero clutter.</h2>
+        </div>
+        <div class="about-body">
+          <p>
+            MirrorTouch turns an Android tablet into a responsive wireless touchscreen display for Windows —
+            without requiring an internet connection, cloud accounts, or paid subscriptions.
+          </p>
+          <p>
+            Instead of sending heavy uncompressed frames through the CPU, MirrorTouch captures your screen
+            via DXGI Desktop Duplication, encodes H.264 directly on your NVIDIA RTX GPU with NVENC, and decodes
+            it natively on Android with <code>MediaCodec</code>. Every tap, scroll, and keystroke travels on a
+            separate 9-byte binary lane so control stays instantaneous even under heavy motion.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Controls & Modes -->
+    <section id="controls" class="section reveal">
+      <div class="section-grid">
+        <div>
+          <p class="eyebrow">Controls</p>
+          <h2>One edge panel.<br />Every interaction.</h2>
+        </div>
+        <p class="section-copy">
+          Tap the subtle handle along the right edge of your tablet to reveal live FPS telemetry,
+          switch between Touch and Trackpad modes, open the floating keyboard bar, or disconnect cleanly.
+        </p>
+      </div>
+
+      <div class="cards-3">
+        <article class="mini-card">
+          <span class="mini-kicker">Mode 01</span>
+          <h3>Direct Touch</h3>
+          <p>Single tap clicks at the exact spot, double tap opens files, one-finger swipe scrolls smoothly, and long-press opens the right-click menu.</p>
+        </article>
+        <article class="mini-card">
+          <span class="mini-kicker">Mode 02</span>
+          <h3>Trackpad Cursor</h3>
+          <p>Glide freely across the tablet surface to position the cursor without accidental clicks, tap to click, and swipe with two fingers to scroll.</p>
+        </article>
+        <article class="mini-card">
+          <span class="mini-kicker">Mode 03</span>
+          <h3>Live Keyboard Bar</h3>
+          <p>Opens your tablet soft keyboard with a floating preview box above it. Everything you type mirrors straight into the focused Windows field.</p>
+        </article>
+      </div>
+    </section>
+
+    <!-- Architecture -->
     <section id="system" class="section reveal">
       <div class="section-grid">
         <div>
@@ -150,7 +202,35 @@
       </div>
     </section>
 
-    <!-- Minimal Setup -->
+    <!-- FAQ -->
+    <section id="faq" class="section reveal">
+      <div class="section-grid">
+        <div>
+          <p class="eyebrow">FAQ</p>
+          <h2>Common questions.</h2>
+        </div>
+        <div class="faq-list">
+          <details open>
+            <summary>Does MirrorTouch need an internet connection?</summary>
+            <p>No. Turn on your laptop's 5 GHz Mobile Hotspot and connect your tablet directly for the lowest latency and zero data usage.</p>
+          </details>
+          <details>
+            <summary>Can I use it over the internet from another location?</summary>
+            <p>Yes — connect both devices with a private WireGuard mesh like Tailscale, then enter your laptop's Tailscale IP inside the MirrorTouch app.</p>
+          </details>
+          <details>
+            <summary>How do I stop the Windows server?</summary>
+            <p>Press <code>Ctrl+C</code> inside the server terminal window or simply close the window.</p>
+          </details>
+          <details>
+            <summary>Is the mouse cursor visible on the tablet?</summary>
+            <p>No — cursor rendering is disabled in the video capture stream (<code>draw_mouse=0</code>) so the tablet feels like a clean native touchscreen.</p>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- Quick Start -->
     <section id="setup" class="section reveal">
       <div class="section-grid">
         <div>
@@ -173,8 +253,8 @@
 
   <footer class="footer">
     <span>© 2026 Shiva — MirrorTouch</span>
-    <div style="display:flex;align-items:center;gap:18px;">
-      <a href="#system" class="haptic" title="Shiva Portfolio" style="display:inline-flex;align-items:center;gap:6px;">
+    <div class="footer-links">
+      <a href="#about" class="haptic" title="Shiva">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.8-4 14.2-4 16 0"/></svg>
         <span>Shiva</span>
       </a>
