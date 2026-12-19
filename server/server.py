@@ -214,8 +214,6 @@ def build_ffmpeg_cmd(ffmpeg_exe, width, height, use_nvenc=True):
             "-zerolatency", "1",
             "-forced-idr", "1",
             "-aud", "1",
-            "-spatial_aq", "0",
-            "-temporal_aq", "0",
         ]
     else:
         enc = [

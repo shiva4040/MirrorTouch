@@ -43,7 +43,6 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
     private lateinit var surfaceView: SurfaceView
     private lateinit var tvOverlay: TextView
     private lateinit var btnClose: Button
-    private lateinit var edgeBar: View
     private lateinit var btnEdgeHandle: TextView
     private var edgeExpanded = false
     private val autoHideEdgeRunnable = Runnable { collapseEdgeBar() }
@@ -75,6 +74,9 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
     private var twoFingerActive = false
     private var lastScrollY = 0f
     private var lastScrollX = 0f
+    private var accScrollY = 0f
+    private var accScrollX = 0f
+    private var lastScrollSentMs = 0L
     private val longPressRunnable = Runnable {
         if (!twoFingerActive && !isScrolling) {
             longPressTriggered = true
@@ -94,15 +96,12 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
         surfaceView = findViewById(R.id.surfaceView)
         tvOverlay = findViewById(R.id.tvOverlay)
         btnClose = findViewById(R.id.btnClose)
-        edgeBar = findViewById(R.id.edgeBar)
         btnEdgeHandle = findViewById(R.id.btnEdgeHandle)
 
         btnClose.setOnClickListener { finish() }
         btnEdgeHandle.setOnClickListener {
             if (edgeExpanded) collapseEdgeBar() else expandEdgeBar()
         }
-        // Start tucked neatly against the right edge
-        edgeBar.post { collapseEdgeBar(instant = true) }
 
         surfaceView.holder.addCallback(this)
 
@@ -115,23 +114,23 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
     private fun expandEdgeBar() {
         edgeExpanded = true
         btnEdgeHandle.text = "›"
-        btnEdgeHandle.alpha = 0.9f
-        edgeBar.animate().translationX(0f).setDuration(220).start()
+        btnEdgeHandle.alpha = 0.95f
+        btnClose.visibility = View.VISIBLE
+        btnClose.alpha = 0f
+        btnClose.translationX = 48f
+        btnClose.animate().alpha(1f).translationX(0f).setDuration(180).start()
         mainHandler.removeCallbacks(autoHideEdgeRunnable)
-        mainHandler.postDelayed(autoHideEdgeRunnable, 3200)
+        mainHandler.postDelayed(autoHideEdgeRunnable, 3500)
     }
 
-    private fun collapseEdgeBar(instant: Boolean = false) {
+    private fun collapseEdgeBar() {
         edgeExpanded = false
         mainHandler.removeCallbacks(autoHideEdgeRunnable)
         btnEdgeHandle.text = "‹"
-        btnEdgeHandle.alpha = 0.5f
-        val hideOffset = (edgeBar.width - btnEdgeHandle.width).coerceAtLeast(0).toFloat()
-        if (instant) {
-            edgeBar.translationX = hideOffset
-        } else {
-            edgeBar.animate().translationX(hideOffset).setDuration(220).start()
-        }
+        btnEdgeHandle.alpha = 0.65f
+        btnClose.animate().alpha(0f).translationX(48f).setDuration(160).withEndAction {
+            btnClose.visibility = View.GONE
+        }.start()
     }
 
     private fun enterFullscreen() {
@@ -243,14 +242,19 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
                 }
 
                 if (isScrolling) {
-                    val deltaY = curY - lastScrollY
-                    val deltaX = curX - lastScrollX
-                    if (abs(deltaY) > 3f || abs(deltaX) > 3f) {
-                        val wheelY = (deltaY * 3.0f).toInt().coerceIn(-360, 360)
-                        val wheelX = (-deltaX * 3.0f).toInt().coerceIn(-360, 360)
+                    accScrollY += (curY - lastScrollY)
+                    accScrollX += (lastScrollX - curX)
+                    lastScrollY = curY
+                    lastScrollX = curX
+
+                    val now = System.currentTimeMillis()
+                    if (now - lastScrollSentMs >= 16 && (abs(accScrollY) >= 4f || abs(accScrollX) >= 4f)) {
+                        val wheelY = (accScrollY * 2.4f).toInt().coerceIn(-360, 360)
+                        val wheelX = (accScrollX * 2.4f).toInt().coerceIn(-360, 360)
                         sendEvent(EVT_SCROLL, 0, 0, wheelX, wheelY)
-                        lastScrollY = curY
-                        lastScrollX = curX
+                        accScrollY = 0f
+                        accScrollX = 0f
+                        lastScrollSentMs = now
                     }
                 }
             }
@@ -269,6 +273,8 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
                 }
                 isScrolling = false
                 twoFingerActive = false
+                accScrollY = 0f
+                accScrollX = 0f
             }
         }
     }
@@ -408,35 +414,22 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
     private fun feedDecoder(decoder: MediaCodec, nal: ByteArray) {
         if (!running || nal.isEmpty()) return
         try {
-            // Never silently drop H.264 NAL units (dropping a frame causes visual glitches)
             var inIdx = -1
-            while (running && inIdx < 0) {
-                inIdx = decoder.dequeueInputBuffer(20000)
+            var tries = 0
+            while (running && inIdx < 0 && tries < 4) {
+                inIdx = decoder.dequeueInputBuffer(10000)
+                tries++
             }
             if (inIdx < 0 || !running) return
             val buf = decoder.getInputBuffer(inIdx) ?: return
             buf.clear()
             if (nal.size <= buf.remaining()) {
                 buf.put(nal)
-                val nalType = getNalType(nal)
-                val flags = if (nalType == 7 || nalType == 8) MediaCodec.BUFFER_FLAG_CODEC_CONFIG else 0
-                decoder.queueInputBuffer(inIdx, 0, nal.size, System.nanoTime() / 1000L, flags)
+                decoder.queueInputBuffer(inIdx, 0, nal.size, System.nanoTime() / 1000L, 0)
             } else {
-                // Re-queue empty buffer cleanly so MediaCodec doesn't stall
                 decoder.queueInputBuffer(inIdx, 0, 0, System.nanoTime() / 1000L, 0)
             }
         } catch (_: Exception) {
-        }
-    }
-
-    private fun getNalType(nal: ByteArray): Int {
-        if (nal.size < 5) return -1
-        return if (nal[2].toInt() == 1) {
-            nal[3].toInt() and 0x1F
-        } else if (nal[3].toInt() == 1) {
-            nal[4].toInt() and 0x1F
-        } else {
-            -1
         }
     }
 }
