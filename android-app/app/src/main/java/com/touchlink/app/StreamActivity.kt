@@ -96,6 +96,7 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
     private lateinit var btnMode: Button
     private lateinit var btnGameMode: Button
     private lateinit var btnKeyboard: Button
+    private lateinit var btnMicToggle: Button
     private lateinit var btnClose: Button
     private lateinit var gameOverlay: View
     private lateinit var keyboardBar: View
@@ -124,6 +125,7 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
 
     private var touchMode = true
     private var gameMode = false
+    @Volatile private var micEnabled = false
     private var edgeExpanded = false
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -179,6 +181,7 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
         btnMode = findViewById(R.id.btnMode)
         btnGameMode = findViewById(R.id.btnGameMode)
         btnKeyboard = findViewById(R.id.btnKeyboard)
+        btnMicToggle = findViewById(R.id.btnMicToggle)
         btnClose = findViewById(R.id.btnClose)
         gameOverlay = findViewById(R.id.gameOverlay)
         keyboardBar = findViewById(R.id.keyboardBar)
@@ -221,6 +224,19 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
             v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
             collapseEdgeMenu()
             openSoftKeyboard()
+        }
+
+        btnMicToggle.setOnClickListener { v ->
+            v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            micEnabled = !micEnabled
+            btnMicToggle.text = if (micEnabled) "Mic: ON" else "Mic: OFF"
+            btnMicToggle.setTextColor(if (micEnabled) 0xFF86EFAC.toInt() else 0xFFFCA5A5.toInt())
+            if (!micEnabled) {
+                try { micSocket?.close() } catch (_: Exception) {}
+                try { audioRecord?.stop(); audioRecord?.release() } catch (_: Exception) {}
+                audioRecord = null
+            }
+            resetAutoHide()
         }
 
         btnClose.setOnClickListener { v ->
@@ -633,8 +649,13 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
     private fun startMicLoop() {
         thread(name = "MirrorTouch-Mic") {
             while (running) {
+                // Only record/stream mic when explicitly toggled ON (prevents echo/feedback screech!)
+                if (!micEnabled) {
+                    Thread.sleep(300)
+                    continue
+                }
                 if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                    Thread.sleep(2000)
+                    Thread.sleep(1000)
                     continue
                 }
                 try {
@@ -673,7 +694,7 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
 
                     rec.startRecording()
                     val buf = ByteArray(1024)
-                    while (running) {
+                    while (running && micEnabled) {
                         val read = rec.read(buf, 0, buf.size)
                         if (read > 0) {
                             dos.write(buf, 0, read)

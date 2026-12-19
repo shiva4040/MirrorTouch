@@ -650,16 +650,18 @@ def handle_mic_client(conn, addr):
             hdr += chunk
         rate, channels = struct.unpack(">II", hdr)
 
-        # Route incoming phone mic PCM into Hi-Fi Cable Input (or default output if absent)
+        # IMPORTANT: Do NOT route tablet mic into the same Hi-Fi Cable Input
+        # that audio_server is capturing (that creates an instant screeching feedback loop!).
+        # Prefer a separate virtual mic playback device if available.
         target_out = None
         for i in range(p.get_device_count()):
             info = p.get_device_info_by_index(i)
             name_l = info["name"].lower()
-            if info["maxOutputChannels"] > 0 and ("hi-fi cable input" in name_l or "cable input" in name_l):
+            if info["maxOutputChannels"] > 0 and "virtual speakers" in name_l:
                 target_out = info
                 break
         if target_out is None:
-            print("[Mic] No virtual cable output found; mic stream idle.")
+            print("[Mic] Skipped loopback route to prevent feedback squeal/echo (no separate virtual mic output).")
             while conn.recv(4096):
                 pass
             return
