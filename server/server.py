@@ -25,6 +25,8 @@ MIC_PORT = 9995
 DISCOVERY_PORT = 9997
 FPS = 60
 BITRATE = "4M"
+KEEP_HOTSPOT_ON = True
+HOTSPOT_CHECK_INTERVAL = 30  # seconds (keeps Windows Mobile Hotspot always ON)
 
 # Binary input packet format: >BHHhh (1 + 2 + 2 + 2 + 2 = 9 bytes)
 INPUT_STRUCT = struct.Struct(">BHHhh")
@@ -725,6 +727,32 @@ def mic_server():
             break
         threading.Thread(target=handle_mic_client, args=(conn, addr), daemon=True).start()
 
+def _ensure_hotspot_on():
+    ps_script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ensure_hotspot.ps1")
+    if not os.path.exists(ps_script):
+        return None
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    try:
+        res = subprocess.run(
+            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ps_script],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            creationflags=flags,
+        )
+        return (res.stdout or "").strip()
+    except Exception as e:
+        return f"ERROR:{e}"
+
+def hotspot_watchdog():
+    last_status = None
+    while True:
+        status = _ensure_hotspot_on()
+        if status and status != last_status:
+            print(f"[Hotspot] {status}")
+            last_status = status
+        time.sleep(HOTSPOT_CHECK_INTERVAL)
+
 def main():
     ffmpeg_exe = find_ffmpeg()
     if not ffmpeg_exe:
@@ -757,6 +785,8 @@ def main():
     threading.Thread(target=input_server, daemon=True).start()
     threading.Thread(target=audio_server, daemon=True).start()
     threading.Thread(target=mic_server, daemon=True).start()
+    if KEEP_HOTSPOT_ON:
+        threading.Thread(target=hotspot_watchdog, daemon=True).start()
     video_server(ffmpeg_exe, use_nvenc)
 
 if __name__ == "__main__":
