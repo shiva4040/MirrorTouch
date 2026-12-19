@@ -3,27 +3,45 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Tablet / Mirror frame -->
+    <!-- Back laptop screen layer (mirror depth) -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillAlpha="0.18"
+        android:pathData="M34,26 L76,26 Q82,26 82,32 L82,58 Q82,64 76,64 L34,64 Q28,64 28,58 L28,32 Q28,26 34,26 Z" />
+
+    <!-- Front tablet glass card -->
+    <path
+        android:fillColor="#0F172A"
+        android:fillAlpha="0.88"
+        android:pathData="M24,38 L70,38 Q76,38 76,44 L76,72 Q76,78 70,78 L24,78 Q18,78 18,72 L18,44 Q18,38 24,38 Z" />
     <path
         android:fillColor="#00000000"
         android:strokeColor="#38BDF8"
-        android:strokeWidth="4.5"
-        android:strokeLineJoin="round"
-        android:pathData="M28,34 L80,34 Q86,34 86,40 L86,68 Q86,74 80,74 L28,74 Q22,74 22,68 L22,40 Q22,34 28,34 Z" />
-    <!-- Inner screen glow -->
+        android:strokeWidth="3.2"
+        android:pathData="M24,38 L70,38 Q76,38 76,44 L76,72 Q76,78 70,78 L24,78 Q18,78 18,72 L18,44 Q18,38 24,38 Z" />
+
+    <!-- Wireless sync arc -->
     <path
-        android:fillColor="#1E3A8A"
-        android:fillAlpha="0.55"
-        android:pathData="M28,39 L80,39 L80,69 L28,69 Z" />
-    <!-- Touch ripple rings -->
+        android:fillColor="#00000000"
+        android:strokeColor="#7DD3FC"
+        android:strokeWidth="2.8"
+        android:strokeLineCap="round"
+        android:pathData="M62,33 Q74,25 84,35" />
+
+    <!-- Outer touch ripple -->
+    <path
+        android:fillColor="#38BDF8"
+        android:fillAlpha="0.25"
+        android:pathData="M47,58m-12,0a12,12 0,1 1,24 0a12,12 0,1 1,-24 0" />
+    <!-- Middle touch ring -->
     <path
         android:fillColor="#00000000"
         android:strokeColor="#FFFFFF"
-        android:strokeAlpha="0.85"
-        android:strokeWidth="2.5"
-        android:pathData="M54,54m-11,0a11,11 0,1 1,22 0a11,11 0,1 1,-22 0" />
-    <!-- Touch dot -->
+        android:strokeAlpha="0.9"
+        android:strokeWidth="2.2"
+        android:pathData="M47,58m-7.5,0a7.5,7.5 0,1 1,15 0a7.5,7.5 0,1 1,-15 0" />
+    <!-- Center touch dot -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M54,54m-4.5,0a4.5,4.5 0,1 1,9 0a4.5,4.5 0,1 1,-9 0" />
+        android:pathData="M47,58m-3.2,0a3.2,3.2 0,1 1,6.4 0a3.2,3.2 0,1 1,-6.4 0" />
 </vector>
