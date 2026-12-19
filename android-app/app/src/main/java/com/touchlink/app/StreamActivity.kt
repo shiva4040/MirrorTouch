@@ -90,6 +90,7 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
         private const val VK_F = 0x46
         private const val VK_C = 0x43
         private const val VK_V = 0x56
+        private const val VK_Z = 0x5A
     }
 
     private lateinit var surfaceView: SurfaceView
@@ -227,6 +228,14 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
         }
 
         btnKeyDone.setOnClickListener { hideSoftKeyboard() }
+
+        // Keyboard shortcut strip buttons (Ctrl+C/V/A/Z, Tab, Esc)
+        bindQuickCombo(R.id.btnKbCtrlC, VK_CONTROL, VK_C)
+        bindQuickCombo(R.id.btnKbCtrlV, VK_CONTROL, VK_V)
+        bindQuickCombo(R.id.btnKbCtrlA, VK_CONTROL, VK_A)
+        bindQuickCombo(R.id.btnKbCtrlZ, VK_CONTROL, VK_Z)
+        bindQuickKey(R.id.btnKbTab, VK_TAB)
+        bindQuickKey(R.id.btnKbEsc, VK_ESCAPE)
 
         btnEdgeHandle.setOnClickListener { v ->
             v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
