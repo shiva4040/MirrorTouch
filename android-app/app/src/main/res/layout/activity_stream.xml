@@ -16,27 +16,29 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="center"
-        android:background="#CC0B0F19"
-        android:padding="18dp"
+        android:background="@drawable/bg_card"
+        android:paddingHorizontal="24dp"
+        android:paddingVertical="14dp"
         android:text="Connecting..."
         android:textColor="#FFFFFF"
-        android:textSize="16sp" />
+        android:textSize="15sp" />
 
-    <!-- Auto-hiding slide-out edge bar for Disconnect -->
+    <!-- Sleek glass slide-out edge bar -->
     <LinearLayout
         android:id="@+id/edgeBar"
         android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
+        android:layout_height="52dp"
         android:layout_gravity="center_vertical|end"
+        android:background="@drawable/bg_edge_bar"
+        android:elevation="12dp"
         android:gravity="center_vertical"
-        android:orientation="horizontal">
+        android:orientation="horizontal"
+        android:paddingEnd="8dp">
 
         <TextView
             android:id="@+id/btnEdgeHandle"
-            android:layout_width="24dp"
-            android:layout_height="64dp"
-            android:alpha="0.55"
-            android:background="#1E293B"
+            android:layout_width="28dp"
+            android:layout_height="52dp"
             android:gravity="center"
             android:text="‹"
             android:textColor="#E2E8F0"
@@ -46,15 +48,17 @@
         <Button
             android:id="@+id/btnClose"
             android:layout_width="wrap_content"
-            android:layout_height="48dp"
-            android:layout_marginStart="6dp"
-            android:layout_marginEnd="8dp"
-            android:backgroundTint="#DC2626"
-            android:paddingHorizontal="16dp"
-            android:text="X  Close"
+            android:layout_height="38dp"
+            android:layout_marginStart="4dp"
+            android:backgroundTint="#EF4444"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:minWidth="0dp"
+            android:paddingHorizontal="14dp"
+            android:text="Disconnect"
             android:textAllCaps="false"
             android:textColor="#FFFFFF"
-            android:textSize="14sp"
+            android:textSize="13sp"
             android:textStyle="bold" />
     </LinearLayout>
 

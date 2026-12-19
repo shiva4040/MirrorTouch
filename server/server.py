@@ -354,9 +354,15 @@ def video_server(ffmpeg_exe, use_nvenc):
     srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     srv.bind(("0.0.0.0", VIDEO_PORT))
     srv.listen(2)
+    srv.settimeout(0.5)
     print(f"[Video] Listening on TCP :{VIDEO_PORT}")
     while True:
-        conn, addr = srv.accept()
+        try:
+            conn, addr = srv.accept()
+        except socket.timeout:
+            continue
+        except (KeyboardInterrupt, OSError):
+            break
         t = threading.Thread(
             target=handle_video_client,
             args=(conn, addr, ffmpeg_exe, use_nvenc),
@@ -437,3 +443,4 @@ if __name__ == "__main__":
         main()
     except KeyboardInterrupt:
         print("\n[MirrorTouch] Stopped.")
+        os._exit(0)

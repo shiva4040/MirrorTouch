@@ -12,15 +12,10 @@
                 android:startX="0"
                 android:startY="0"
                 android:type="linear">
-                <item android:color="#0F172A" android:offset="0" />
-                <item android:color="#1E3A8A" android:offset="0.55" />
-                <item android:color="#0284C7" android:offset="1" />
+                <item android:color="#0B1120" android:offset="0" />
+                <item android:color="#1D4ED8" android:offset="0.6" />
+                <item android:color="#06B6D4" android:offset="1" />
             </gradient>
         </aapt:attr>
     </path>
-    <!-- Soft radial glow -->
-    <path
-        android:fillColor="#38BDF8"
-        android:fillAlpha="0.16"
-        android:pathData="M54,54m-44,0a44,44 0,1 1,88 0a44,44 0,1 1,-88 0" />
 </vector>
