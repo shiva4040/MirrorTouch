@@ -29,23 +29,30 @@ class MainActivity : AppCompatActivity() {
         btnConnect = findViewById(R.id.btnConnect)
         btnDiscover = findViewById(R.id.btnDiscover)
 
-        // Smooth native entrance animations
+        // Smooth staggered entrance animations
+        val tvBadge = findViewById<android.view.View>(R.id.tvBadge)
         val headerBox = findViewById<android.view.View>(R.id.headerBox)
         val cardBox = findViewById<android.view.View>(R.id.cardBox)
+        tvBadge.alpha = 0f
+        tvBadge.translationY = -16f
+        tvBadge.animate().alpha(1f).translationY(0f).setDuration(360).start()
+
         headerBox.alpha = 0f
-        headerBox.translationY = -24f
-        headerBox.animate().alpha(1f).translationY(0f).setDuration(420).start()
+        headerBox.translationY = -20f
+        headerBox.animate().alpha(1f).translationY(0f).setStartDelay(80).setDuration(400).start()
 
         cardBox.alpha = 0f
         cardBox.scaleX = 0.94f
         cardBox.scaleY = 0.94f
-        cardBox.animate().alpha(1f).scaleX(1f).scaleY(1f).setStartDelay(120).setDuration(420).start()
+        cardBox.animate().alpha(1f).scaleX(1f).scaleY(1f).setStartDelay(160).setDuration(420)
+            .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
 
         val prefs = getSharedPreferences("touchlink", Context.MODE_PRIVATE)
         val savedIp = prefs.getString("last_ip", "192.168.137.1") ?: "192.168.137.1"
         etIp.setText(savedIp)
 
-        btnConnect.setOnClickListener {
+        btnConnect.setOnClickListener { view ->
+            view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
             val ip = etIp.text.toString().trim()
             if (ip.isEmpty()) {
                 tvStatus.text = "Please enter your laptop IP address."
@@ -57,7 +64,8 @@ class MainActivity : AppCompatActivity() {
             startActivity(intent)
         }
 
-        btnDiscover.setOnClickListener {
+        btnDiscover.setOnClickListener { view ->
+            view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
             discoverLaptop()
         }
     }

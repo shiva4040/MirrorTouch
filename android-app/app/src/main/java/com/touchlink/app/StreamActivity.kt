@@ -143,11 +143,13 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
 
         btnKeyDone.setOnClickListener { hideSoftKeyboard() }
 
-        btnEdgeHandle.setOnClickListener {
+        btnEdgeHandle.setOnClickListener { v ->
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
             if (edgeExpanded) collapseEdgeMenu() else expandEdgeMenu()
         }
 
-        btnMode.setOnClickListener {
+        btnMode.setOnClickListener { v ->
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
             touchMode = !touchMode
             btnMode.text = if (touchMode) "Touch" else "Trackpad"
             val modeLabel = if (touchMode) "TOUCH" else "TRACKPAD"
@@ -155,12 +157,16 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
             resetAutoHide()
         }
 
-        btnKeyboard.setOnClickListener {
+        btnKeyboard.setOnClickListener { v ->
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
             collapseEdgeMenu()
             openSoftKeyboard()
         }
 
-        btnClose.setOnClickListener { finish() }
+        btnClose.setOnClickListener { v ->
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+            finish()
+        }
 
         setupHiddenKeyboardInput()
 
@@ -231,6 +237,8 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
         edgeExpanded = true
         btnEdgeHandle.text = "›"
         btnEdgeHandle.alpha = 0.95f
+        edgeMenu.bringToFront()
+        btnEdgeHandle.bringToFront()
         edgeMenu.visibility = View.VISIBLE
         edgeMenu.alpha = 0f
         edgeMenu.translationX = 160f

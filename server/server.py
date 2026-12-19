@@ -450,6 +450,34 @@ def input_server():
 # ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
+def _svv_path():
+    p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tools", "SoundVolumeView.exe")
+    return p if os.path.exists(p) else None
+
+def set_default_audio(device_name, role="all"):
+    svv = _svv_path()
+    if not svv:
+        return False
+    try:
+        subprocess.run([svv, "/SetDefault", device_name, role], capture_output=True, timeout=3)
+        return True
+    except Exception:
+        return False
+
+def switch_audio_to_tablet():
+    # Silence laptop speakers by routing default playback into Hi-Fi Cable Input
+    # (which our WASAPI loopback streams straight to the tablet speaker!)
+    ok_out = set_default_audio("Hi-Fi Cable Input", "all")
+    ok_in = set_default_audio("Hi-Fi Cable Output", "all")
+    if ok_out or ok_in:
+        print("[Audio] Auto-switched Windows audio -> Hi-Fi Cable (Laptop muted, routing to tablet)")
+
+def restore_audio_to_laptop():
+    ok_out = set_default_audio("Speaker", "all")
+    ok_in = set_default_audio("Microphone Array", "all")
+    if ok_out or ok_in:
+        print("[Audio] Auto-restored Windows audio -> Laptop Speaker & Microphone Array")
+
 def handle_audio_client(conn, addr):
     print(f"[Audio] Client connected: {addr[0]}:{addr[1]}")
     conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
@@ -460,21 +488,29 @@ def handle_audio_client(conn, addr):
         conn.close()
         return
 
+    # Automatically switch default speaker to Hi-Fi Cable Input ONLY while connected
+    switch_audio_to_tablet()
+    time.sleep(0.25)
+
     p = pyaudio.PyAudio()
     stream = None
     try:
         wasapi = p.get_host_api_info_by_type(pyaudio.paWASAPI)
-        default_out = p.get_device_info_by_index(wasapi["defaultOutputDevice"])
-        if not default_out.get("isLoopbackDevice", False):
-            # Find matching loopback device for default speakers
+        target_lb = None
+        for lb in p.get_loopback_device_info_generator():
+            if "hi-fi cable input" in lb["name"].lower():
+                target_lb = lb
+                break
+        if target_lb is None:
+            default_out = p.get_device_info_by_index(wasapi["defaultOutputDevice"])
             for lb in p.get_loopback_device_info_generator():
                 if default_out["name"] in lb["name"]:
-                    default_out = lb
+                    target_lb = lb
                     break
+        default_out = target_lb if target_lb else p.get_device_info_by_index(wasapi["defaultOutputDevice"])
 
         rate = int(default_out["defaultSampleRate"])
         channels = min(2, int(default_out["maxInputChannels"])) or 2
-        # Send 8-byte header: sample_rate (uint32 BE), channels (uint32 BE)
         conn.sendall(struct.pack(">II", rate, channels))
         print(f"[Audio] Streaming WASAPI loopback: {default_out['name']} ({rate}Hz, {channels}ch)")
 
@@ -504,6 +540,7 @@ def handle_audio_client(conn, addr):
             pass
         p.terminate()
         conn.close()
+        restore_audio_to_laptop()
 
 def audio_server():
     srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -557,5 +594,6 @@ if __name__ == "__main__":
     try:
         main()
     except KeyboardInterrupt:
+        restore_audio_to_laptop()
         print("\n[MirrorTouch] Stopped.")
         os._exit(0)
