@@ -3,216 +3,183 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>MirrorTouch — Ultra-Low-Latency Wireless Touch Display</title>
-  <meta name="description" content="Turn your Android tablet into a wireless, ultra-low-latency touchscreen display for Windows using RTX NVENC hardware encoding and MediaCodec decoding." />
-  <meta name="theme-color" content="#0B1120" />
+  <title>MirrorTouch — Wireless Touchscreen for Windows</title>
+  <meta name="description" content="A handcrafted, ultra-low-latency wireless touch display and speaker bridge for Windows and Android." />
+  <meta name="theme-color" content="#050506" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
-  <!-- Animated Loader -->
-  <div id="preloader" aria-hidden="true">
-    <div class="loader-ring">
-      <div class="loader-dot"></div>
-    </div>
-    <p class="loader-brand">Mirror<span>Touch</span></p>
-  </div>
+  <div class="grain" aria-hidden="true"></div>
 
-  <!-- Ambient glowing orbs -->
-  <div class="bg-orb orb-1" aria-hidden="true"></div>
-  <div class="bg-orb orb-2" aria-hidden="true"></div>
-  <div class="bg-grid" aria-hidden="true"></div>
-
-  <!-- Navigation -->
-  <header class="navbar">
-    <a href="#" class="brand haptic">
-      <svg class="brand-icon" viewBox="0 0 108 108" width="34" height="34" aria-hidden="true">
-        <defs>
-          <linearGradient id="mtGrad" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stop-color="#0B1120" />
-            <stop offset="55%" stop-color="#1D4ED8" />
-            <stop offset="100%" stop-color="#06B6D4" />
-          </linearGradient>
-        </defs>
-        <rect width="108" height="108" rx="26" fill="url(#mtGrad)" />
-        <rect x="28" y="36" width="52" height="36" rx="8" fill="rgba(255,255,255,0.12)" stroke="#FFFFFF" stroke-width="4.2" />
-        <circle cx="54" cy="54" r="9.5" fill="none" stroke="#7DD3FC" stroke-width="2.8" />
-        <circle cx="54" cy="54" r="4.2" fill="#FFFFFF" />
-      </svg>
-      <span>Mirror<strong>Touch</strong></span>
+  <!-- Minimal top bar -->
+  <header class="topbar">
+    <a href="#" class="logo haptic">
+      <span class="logo-mark"></span>
+      <span class="logo-text">MirrorTouch</span>
     </a>
-
-    <nav class="nav-links">
-      <a href="#features" class="haptic">Features</a>
-      <a href="#architecture" class="haptic">Architecture</a>
-      <a href="#setup" class="haptic">Quick Start</a>
-      <a href="https://github.com/shiva4040/MirrorTouch" target="_blank" rel="noopener" class="nav-gh haptic">GitHub</a>
+    <nav class="nav">
+      <a href="#system" class="haptic">System</a>
+      <a href="#setup" class="haptic">Setup</a>
+      <a href="https://github.com/shiva4040/MirrorTouch" target="_blank" rel="noopener" class="haptic">GitHub ↗</a>
     </nav>
   </header>
 
   <main>
-    <!-- Hero Section -->
-    <section class="hero reveal">
-      <div class="pill-badge">
-        <span class="pulse-dot"></span>
-        <span>v2 Live • DXGI + NVENC H.264 • Offline 5 GHz</span>
-      </div>
-      <h1>Your Android Tablet.<br /><span class="gradient-text">Now a Zero-Lag Windows Touchscreen.</span></h1>
-      <p class="hero-sub">
-        Stream your Windows desktop wirelessly at <strong>1080p 60 FPS</strong> using NVIDIA hardware encoding,
-        Android <code>MediaCodec</code> GPU decoding, direct tablet touch, trackpad mode, and live soft-keyboard typing.
-      </p>
-
-      <div class="cta-row">
-        <a href="https://github.com/shiva4040/MirrorTouch/raw/main/MirrorTouch.apk" class="btn btn-primary haptic" download>
-          <span>Download APK (v2)</span>
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 3v12m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2"/></svg>
-        </a>
-        <a href="https://github.com/shiva4040/MirrorTouch/releases" target="_blank" rel="noopener" class="btn btn-ghost haptic">
-          View Releases
-        </a>
+    <!-- Hero with interactive 3D hardware rig -->
+    <section class="hero">
+      <div class="hero-copy reveal">
+        <p class="eyebrow">Built by Shiva · Direct 5 GHz · Offline Ready</p>
+        <h1>Your tablet.<br /><em>Physically</em> wired to Windows — without a wire.</h1>
+        <p class="lead">
+          Hardware-encoded 1080p60 video, WASAPI speaker audio, native touch and trackpad modes,
+          and live tablet keyboard input over your laptop's own hotspot.
+        </p>
+        <div class="actions">
+          <a href="https://github.com/shiva4040/MirrorTouch/raw/main/MirrorTouch.apk" class="btn-solid haptic" download>
+            Download APK
+          </a>
+          <a href="#system" class="btn-link haptic">
+            Explore the architecture ↓
+          </a>
+        </div>
       </div>
 
-      <!-- Interactive Mockup Demo -->
-      <div class="hero-stage">
-        <div class="device-frame" id="interactivePad" title="Tap anywhere to preview touch ripple">
-          <div class="device-hud">
-            <span class="hud-chip" id="demoHud">60 FPS • TOUCH</span>
-            <span class="hud-chip hud-net">5 GHz DIRECT</span>
-          </div>
-          <div class="device-screen">
-            <div class="mock-window">
-              <div class="mock-bar">
-                <i></i><i></i><i></i>
-                <span>MirrorTouch Server — Live</span>
+      <!-- Interactive 3D Scene (Mouse/Touch Tilt + Live Signal Beam) -->
+      <div class="stage-wrap reveal">
+        <div class="scene" id="scene3d" aria-label="Interactive 3D MirrorTouch laptop and tablet preview">
+          <div class="rig" id="rig">
+            <!-- 3D Laptop -->
+            <div class="laptop">
+              <div class="laptop-lid">
+                <div class="laptop-screen">
+                  <div class="screen-line w70"></div>
+                  <div class="screen-line w45"></div>
+                  <div class="screen-chip">NVENC · 60 FPS</div>
+                  <div class="screen-wave">
+                    <span></span><span></span><span></span><span></span><span></span>
+                  </div>
+                </div>
               </div>
-              <div class="mock-body">
-                <div class="mock-stat"><span>Encoder</span><strong>NVIDIA NVENC</strong></div>
-                <div class="mock-stat"><span>Capture</span><strong>DXGI GPU</strong></div>
-                <div class="mock-stat"><span>Resolution</span><strong>1920 × 1080 @ 60</strong></div>
-                <div class="mock-stat"><span>Input</span><strong>9-byte Binary TCP</strong></div>
+              <div class="laptop-base"></div>
+            </div>
+
+            <!-- Wireless Data Beam -->
+            <div class="beam">
+              <span class="pulse p1"></span>
+              <span class="pulse p2"></span>
+              <span class="pulse p3"></span>
+            </div>
+
+            <!-- 3D Floating Tablet -->
+            <div class="tablet" id="demoTablet">
+              <div class="tablet-screen">
+                <div class="tablet-meta">
+                  <span id="tabletMode">TOUCH</span>
+                  <span>5 GHz</span>
+                </div>
+                <div class="tablet-canvas">
+                  <div class="target-ring"></div>
+                  <div class="target-dot"></div>
+                </div>
+                <div class="tablet-edge-tab">‹</div>
               </div>
             </div>
-            <p class="tap-hint">Tap or click anywhere on this screen to feel the haptic ripple</p>
           </div>
         </div>
-      </div>
-
-      <!-- Key Metrics -->
-      <div class="metrics">
-        <div class="metric-card"><h3>60 FPS</h3><p>Hardware H.264 Stream</p></div>
-        <div class="metric-card"><h3>9 Bytes</h3><p>Ultra-Compact Touch Packet</p></div>
-        <div class="metric-card"><h3>0 Internet</h3><p>Direct 5 GHz Hotspot Ready</p></div>
-        <div class="metric-card"><h3>2 Modes</h3><p>Direct Touch + Trackpad</p></div>
+        <p class="stage-caption">Move pointer or tilt · Tap the tablet to trigger haptic feedback</p>
       </div>
     </section>
 
-    <!-- Features Section -->
-    <section id="features" class="section reveal">
-      <div class="section-head">
-        <h2>Engineered Like a Flagship Utility</h2>
-        <p>Built from the ground up with hardware acceleration and native Android controls.</p>
+    <!-- Single-row hardware spec strip -->
+    <section class="specs reveal">
+      <div class="spec">
+        <span class="spec-val">DXGI</span>
+        <span class="spec-lbl">GPU Capture (GDI Fallback)</span>
       </div>
-      <div class="feature-grid">
-        <article class="card haptic">
-          <div class="card-icon">⚡</div>
-          <h3>NVENC Hardware Video</h3>
-          <p>Encodes straight on your NVIDIA RTX GPU with zero-latency baseline H.264 — minimal CPU load and crisp 1080p60 output.</p>
-        </article>
-        <article class="card haptic">
-          <div class="card-icon">👆</div>
-          <h3>True Touch &amp; Trackpad</h3>
-          <p>Switch instantly inside the floating glass edge drawer between direct tablet touch (tap, swipe scroll, long-press) and cursor trackpad mode.</p>
-        </article>
-        <article class="card haptic">
-          <div class="card-icon">⌨️</div>
-          <h3>Tablet Soft Keyboard</h3>
-          <p>Pop up your Samsung keyboard right inside MirrorTouch and type Unicode text, Enter, and Backspace straight into Windows.</p>
-        </article>
-        <article class="card haptic">
-          <div class="card-icon">📶</div>
-          <h3>Own Private 5 GHz Network</h3>
-          <p>Runs completely offline over Windows Mobile Hotspot with auto-discovery — no routers, no cloud lag, no login walls.</p>
-        </article>
-        <article class="card haptic">
-          <div class="card-icon">🎛️</div>
-          <h3>Live FPS &amp; Mode HUD</h3>
-          <p>A sleek top-left translucent badge keeps you informed of real-time playback framerate and your active input mode.</p>
-        </article>
-        <article class="card haptic">
-          <div class="card-icon">🚀</div>
-          <h3>GitHub Actions CI/CD</h3>
-          <p>Every push automatically compiles the native Kotlin APK with Gradle 8.10.2 &amp; JDK 17 and publishes a ready release.</p>
-        </article>
+      <div class="spec">
+        <span class="spec-val">60 Hz</span>
+        <span class="spec-lbl">NVENC H.264 Low-Latency</span>
+      </div>
+      <div class="spec">
+        <span class="spec-val">WASAPI</span>
+        <span class="spec-lbl">Live Speaker Audio Stream</span>
+      </div>
+      <div class="spec">
+        <span class="spec-val">9 Bytes</span>
+        <span class="spec-lbl">Binary Touch + Unicode Keys</span>
       </div>
     </section>
 
-    <!-- Architecture Section -->
-    <section id="architecture" class="section reveal">
-      <div class="section-head">
-        <h2>Dual-Channel Architecture</h2>
-        <p>Video and touch travel on separate low-latency lanes so input never waits for frames.</p>
+    <!-- Editorial Architecture Section -->
+    <section id="system" class="section reveal">
+      <div class="section-grid">
+        <div>
+          <p class="eyebrow">Architecture</p>
+          <h2>Separate lanes.<br />Zero queue blocking.</h2>
+        </div>
+        <p class="section-copy">
+          Video, audio, and touch each travel on dedicated <code>TCP_NODELAY</code> sockets over your
+          private 5 GHz hotspot — so a heavy frame never delays a tap, scroll, or keypress.
+        </p>
       </div>
-      <div class="arch-box">
-        <div class="arch-node">
-          <strong>Windows Laptop</strong>
-          <span>DXGI / GDI Capture</span>
-          <span>RTX 3050 NVENC</span>
+
+      <div class="lanes">
+        <div class="lane-row">
+          <span class="lane-port">:9998</span>
+          <span class="lane-name">Video Stream</span>
+          <span class="lane-desc">RTX NVENC H.264 (6M CBR, GOP 30) → Android <code>MediaCodec</code></span>
         </div>
-        <div class="arch-arrows">
-          <div class="lane lane-video">Video • TCP :9998 (H.264 6M CBR) ──►</div>
-          <div class="lane lane-touch">◄── Touch &amp; Keyboard • TCP :9999 (9B)</div>
+        <div class="lane-row">
+          <span class="lane-port">:9999</span>
+          <span class="lane-name">Touch &amp; Keyboard</span>
+          <span class="lane-desc">Tap, swipe scroll, long-press right-click, Trackpad &amp; Unicode typing</span>
         </div>
-        <div class="arch-node">
-          <strong>Android Tablet APK</strong>
-          <span>MediaCodec GPU Decode</span>
-          <span>Direct Touch + Keyboard</span>
+        <div class="lane-row">
+          <span class="lane-port">:9996</span>
+          <span class="lane-name">System Audio</span>
+          <span class="lane-desc">Windows WASAPI Loopback → Android low-latency <code>AudioTrack</code></span>
+        </div>
+        <div class="lane-row">
+          <span class="lane-port">:9997</span>
+          <span class="lane-name">Auto-Discovery</span>
+          <span class="lane-desc">UDP broadcast finds your laptop instantly — no IP hunting</span>
         </div>
       </div>
     </section>
 
-    <!-- Quick Start -->
+    <!-- Minimal Setup -->
     <section id="setup" class="section reveal">
-      <div class="section-head">
-        <h2>Up and Running in 30 Seconds</h2>
-        <p>Three simple steps from download to fullscreen wireless control.</p>
-      </div>
-      <div class="steps">
-        <div class="step-card">
-          <span class="step-num">1</span>
-          <div>
-            <h3>Enable 5 GHz Hotspot</h3>
-            <p>Turn on Windows Mobile Hotspot (5 GHz band) and connect your Samsung Android tablet.</p>
-          </div>
+      <div class="section-grid">
+        <div>
+          <p class="eyebrow">Quick Start</p>
+          <h2>Three steps.<br />No account required.</h2>
         </div>
-        <div class="step-card">
-          <span class="step-num">2</span>
-          <div>
-            <h3>Launch the Server</h3>
-            <p>Clone the repo and double-click <code>server/start_server.bat</code>. Press <code>Ctrl+C</code> anytime to stop.</p>
-          </div>
-        </div>
-        <div class="step-card">
-          <span class="step-num">3</span>
-          <div>
-            <h3>Open MirrorTouch APK</h3>
-            <p>Tap <strong>Auto-Find Laptop</strong> (or enter <code>192.168.137.1</code>) and hit <strong>Connect Fullscreen</strong>.</p>
-          </div>
-        </div>
+        <ol class="setup-list">
+          <li><strong>Hotspot.</strong> Turn on Windows 5 GHz Mobile Hotspot and connect your Android tablet.</li>
+          <li><strong>Host.</strong> Run <code>server/start_server.bat</code> on Windows. Press <code>Ctrl+C</code> anytime to stop.</li>
+          <li><strong>Connect.</strong> Open MirrorTouch, tap <em>Auto-Find</em>, and launch fullscreen.</li>
+        </ol>
       </div>
 
-      <div class="copy-bar">
+      <div class="cmd-bar">
         <code id="cloneCmd">git clone https://github.com/shiva4040/MirrorTouch.git</code>
-        <button id="btnCopy" class="btn btn-primary btn-sm haptic" type="button">Copy</button>
+        <button id="btnCopy" class="btn-copy haptic" type="button">Copy</button>
       </div>
     </section>
   </main>
 
   <footer class="footer">
-    <p>Built by <strong>shiva4040</strong> • MirrorTouch Wireless Display Platform</p>
-    <a href="https://github.com/shiva4040/MirrorTouch" target="_blank" rel="noopener" class="haptic">Source &amp; Releases on GitHub →</a>
+    <span>© 2026 Shiva — MirrorTouch</span>
+    <div style="display:flex;align-items:center;gap:18px;">
+      <a href="#system" class="haptic" title="Shiva Portfolio" style="display:inline-flex;align-items:center;gap:6px;">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.8-4 14.2-4 16 0"/></svg>
+        <span>Shiva</span>
+      </a>
+      <a href="https://github.com/shiva4040/MirrorTouch" target="_blank" rel="noopener" class="haptic">Source &amp; Releases ↗</a>
+    </div>
   </footer>
 
   <script src="./app.js"></script>

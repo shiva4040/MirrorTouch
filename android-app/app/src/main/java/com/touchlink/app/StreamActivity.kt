@@ -2,6 +2,9 @@ package com.touchlink.app
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioTrack
 import android.media.MediaCodec
 import android.media.MediaFormat
 import android.os.Build
@@ -39,6 +42,7 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
     companion object {
         private const val VIDEO_PORT = 9998
         private const val INPUT_PORT = 9999
+        private const val AUDIO_PORT = 9996
 
         private const val EVT_MOVE: Byte = 0
         private const val EVT_DOWN: Byte = 1
@@ -60,6 +64,8 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
     private lateinit var btnMode: Button
     private lateinit var btnKeyboard: Button
     private lateinit var btnClose: Button
+    private lateinit var keyboardBar: View
+    private lateinit var btnKeyDone: Button
     private lateinit var etHiddenKey: EditText
 
     private var host: String = ""
@@ -68,6 +74,8 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
 
     private var videoSocket: Socket? = null
     private var inputSocket: Socket? = null
+    private var audioSocket: Socket? = null
+    private var audioTrack: AudioTrack? = null
     private var inputOut: OutputStream? = null
     private var codec: MediaCodec? = null
 
@@ -129,7 +137,11 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
         btnMode = findViewById(R.id.btnMode)
         btnKeyboard = findViewById(R.id.btnKeyboard)
         btnClose = findViewById(R.id.btnClose)
+        keyboardBar = findViewById(R.id.keyboardBar)
+        btnKeyDone = findViewById(R.id.btnKeyDone)
         etHiddenKey = findViewById(R.id.etHiddenKey)
+
+        btnKeyDone.setOnClickListener { hideSoftKeyboard() }
 
         btnEdgeHandle.setOnClickListener {
             if (edgeExpanded) collapseEdgeMenu() else expandEdgeMenu()
@@ -159,42 +171,60 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
         }
     }
 
+    private var lastTypedText = ""
+    private var suppressWatcher = false
+
     private fun setupHiddenKeyboardInput() {
         etHiddenKey.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                if (!s.isNullOrEmpty() && count > 0) {
-                    val inserted = s.subSequence(start, start + count)
-                    for (ch in inserted) {
+                if (suppressWatcher || s == null) return
+                val cur = s.toString()
+                if (cur.length > lastTypedText.length) {
+                    val added = cur.substring(lastTypedText.length)
+                    for (ch in added) {
                         sendEvent(EVT_UNICODE, ch.code, 0, 0, 0)
                     }
-                    etHiddenKey.setText("")
+                } else if (cur.length < lastTypedText.length) {
+                    val removed = lastTypedText.length - cur.length
+                    for (i in 0 until removed) {
+                        sendEvent(EVT_KEY, VK_BACK, 0, 0, 0)
+                    }
                 }
+                lastTypedText = cur
             }
             override fun afterTextChanged(s: Editable?) {}
         })
 
         etHiddenKey.setOnKeyListener { _, keyCode, event ->
-            if (event.action == KeyEvent.ACTION_DOWN) {
-                when (keyCode) {
-                    KeyEvent.KEYCODE_DEL -> {
-                        sendEvent(EVT_KEY, VK_BACK, 0, 0, 0)
-                        return@setOnKeyListener true
-                    }
-                    KeyEvent.KEYCODE_ENTER -> {
-                        sendEvent(EVT_KEY, VK_RETURN, 0, 0, 0)
-                        return@setOnKeyListener true
-                    }
-                }
+            if (event.action == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_ENTER) {
+                sendEvent(EVT_KEY, VK_RETURN, 0, 0, 0)
+                suppressWatcher = true
+                etHiddenKey.setText("")
+                lastTypedText = ""
+                suppressWatcher = false
+                return@setOnKeyListener true
             }
             false
         }
     }
 
     private fun openSoftKeyboard() {
+        keyboardBar.visibility = View.VISIBLE
         etHiddenKey.requestFocus()
         val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-        imm.showSoftInput(etHiddenKey, InputMethodManager.SHOW_FORCED)
+        imm.showSoftInput(etHiddenKey, InputMethodManager.SHOW_IMPLICIT)
+    }
+
+    private fun hideSoftKeyboard() {
+        keyboardBar.visibility = View.GONE
+        suppressWatcher = true
+        etHiddenKey.setText("")
+        lastTypedText = ""
+        suppressWatcher = false
+        etHiddenKey.clearFocus()
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+        imm.hideSoftInputFromWindow(etHiddenKey.windowToken, 0)
     }
 
     private fun expandEdgeMenu() {
@@ -254,6 +284,7 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
             running = true
             mainHandler.postDelayed(fpsRunnable, 1000)
             startInputLoop()
+            startAudioLoop()
             startVideoLoop(holder)
         }
     }
@@ -277,6 +308,10 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
         mainHandler.removeCallbacks(fpsRunnable)
         try { videoSocket?.close() } catch (_: Exception) {}
         try { inputSocket?.close() } catch (_: Exception) {}
+        try { audioSocket?.close() } catch (_: Exception) {}
+        try { audioTrack?.stop() } catch (_: Exception) {}
+        try { audioTrack?.release() } catch (_: Exception) {}
+        audioTrack = null
         try { codec?.stop() } catch (_: Exception) {}
         try { codec?.release() } catch (_: Exception) {}
         codec = null
@@ -310,6 +345,9 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
     private fun handleTouch(ev: MotionEvent) {
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                if (keyboardBar.visibility == View.VISIBLE) {
+                    hideSoftKeyboard()
+                }
                 twoFingerActive = false
                 longPressTriggered = false
                 isMoving = false
@@ -388,6 +426,64 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
                 twoFingerActive = false
                 accScrollY = 0f
                 accScrollX = 0f
+            }
+        }
+    }
+
+    private fun startAudioLoop() {
+        thread(name = "MirrorTouch-Audio") {
+            while (running) {
+                try {
+                    val sock = Socket()
+                    sock.tcpNoDelay = true
+                    sock.connect(InetSocketAddress(host, AUDIO_PORT), 4000)
+                    audioSocket = sock
+
+                    val dis = DataInputStream(BufferedInputStream(sock.getInputStream(), 16384))
+                    val sampleRate = dis.readInt()
+                    val channels = dis.readInt()
+                    val channelMask = if (channels == 1) AudioFormat.CHANNEL_OUT_MONO else AudioFormat.CHANNEL_OUT_STEREO
+
+                    val minBuf = AudioTrack.getMinBufferSize(sampleRate, channelMask, AudioFormat.ENCODING_PCM_16BIT)
+                    val track = AudioTrack.Builder()
+                        .setAudioAttributes(
+                            AudioAttributes.Builder()
+                                .setUsage(AudioAttributes.USAGE_MEDIA)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
+                                .build()
+                        )
+                        .setAudioFormat(
+                            AudioFormat.Builder()
+                                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                                .setSampleRate(sampleRate)
+                                .setChannelMask(channelMask)
+                                .build()
+                        )
+                        .setBufferSizeInBytes(minBuf.coerceAtLeast(4096))
+                        .setTransferMode(AudioTrack.MODE_STREAM)
+                        .apply {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
+                            }
+                        }
+                        .build()
+
+                    audioTrack = track
+                    track.play()
+
+                    val buf = ByteArray(4096)
+                    while (running) {
+                        val n = dis.read(buf)
+                        if (n <= 0) break
+                        track.write(buf, 0, n)
+                    }
+                } catch (_: Exception) {
+                    try { audioSocket?.close() } catch (_: Exception) {}
+                    try { audioTrack?.stop() } catch (_: Exception) {}
+                    try { audioTrack?.release() } catch (_: Exception) {}
+                    audioTrack = null
+                    if (running) Thread.sleep(1500)
+                }
             }
         }
     }

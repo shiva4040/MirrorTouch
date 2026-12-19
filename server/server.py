@@ -20,6 +20,7 @@ import glob
 # ---------------------------------------------------------------------------
 VIDEO_PORT = 9998
 INPUT_PORT = 9999
+AUDIO_PORT = 9996
 DISCOVERY_PORT = 9997
 FPS = 60
 BITRATE = "6M"
@@ -449,6 +450,77 @@ def input_server():
 # ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
+def handle_audio_client(conn, addr):
+    print(f"[Audio] Client connected: {addr[0]}:{addr[1]}")
+    conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+    try:
+        import pyaudiowpatch as pyaudio
+    except Exception as e:
+        print(f"[Audio] pyaudiowpatch missing: {e}")
+        conn.close()
+        return
+
+    p = pyaudio.PyAudio()
+    stream = None
+    try:
+        wasapi = p.get_host_api_info_by_type(pyaudio.paWASAPI)
+        default_out = p.get_device_info_by_index(wasapi["defaultOutputDevice"])
+        if not default_out.get("isLoopbackDevice", False):
+            # Find matching loopback device for default speakers
+            for lb in p.get_loopback_device_info_generator():
+                if default_out["name"] in lb["name"]:
+                    default_out = lb
+                    break
+
+        rate = int(default_out["defaultSampleRate"])
+        channels = min(2, int(default_out["maxInputChannels"])) or 2
+        # Send 8-byte header: sample_rate (uint32 BE), channels (uint32 BE)
+        conn.sendall(struct.pack(">II", rate, channels))
+        print(f"[Audio] Streaming WASAPI loopback: {default_out['name']} ({rate}Hz, {channels}ch)")
+
+        chunk_frames = 1024
+        stream = p.open(
+            format=pyaudio.paInt16,
+            channels=channels,
+            rate=rate,
+            input=True,
+            input_device_index=default_out["index"],
+            frames_per_buffer=chunk_frames,
+        )
+        while True:
+            data = stream.read(chunk_frames, exception_on_overflow=False)
+            conn.sendall(data)
+    except (BrokenPipeError, ConnectionResetError, OSError):
+        pass
+    except Exception as e:
+        print(f"[Audio] Error: {e}")
+    finally:
+        print(f"[Audio] Client disconnected: {addr[0]}")
+        try:
+            if stream:
+                stream.stop_stream()
+                stream.close()
+        except Exception:
+            pass
+        p.terminate()
+        conn.close()
+
+def audio_server():
+    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv.bind(("0.0.0.0", AUDIO_PORT))
+    srv.listen(2)
+    srv.settimeout(0.5)
+    print(f"[Audio] Listening on TCP :{AUDIO_PORT}")
+    while True:
+        try:
+            conn, addr = srv.accept()
+        except socket.timeout:
+            continue
+        except (KeyboardInterrupt, OSError):
+            break
+        threading.Thread(target=handle_audio_client, args=(conn, addr), daemon=True).start()
+
 def main():
     ffmpeg_exe = find_ffmpeg()
     if not ffmpeg_exe:
@@ -467,6 +539,7 @@ def main():
     print(f"  Screen   : {sw}x{sh} @ {FPS}fps")
     print(f"  Video    : TCP :{VIDEO_PORT}")
     print(f"  Input    : TCP :{INPUT_PORT}")
+    print(f"  Audio    : TCP :{AUDIO_PORT}")
     print(f"  Discover : UDP :{DISCOVERY_PORT}")
     print("  Connect from Samsung Tablet using IP:")
     for ip in ips:
@@ -477,6 +550,7 @@ def main():
 
     threading.Thread(target=discovery_server, daemon=True).start()
     threading.Thread(target=input_server, daemon=True).start()
+    threading.Thread(target=audio_server, daemon=True).start()
     video_server(ffmpeg_exe, use_nvenc)
 
 if __name__ == "__main__":
