@@ -43,6 +43,10 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
     private lateinit var surfaceView: SurfaceView
     private lateinit var tvOverlay: TextView
     private lateinit var btnClose: Button
+    private lateinit var edgeBar: View
+    private lateinit var btnEdgeHandle: TextView
+    private var edgeExpanded = false
+    private val autoHideEdgeRunnable = Runnable { collapseEdgeBar() }
 
     private var host: String = ""
     @Volatile private var running = false
@@ -90,13 +94,43 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
         surfaceView = findViewById(R.id.surfaceView)
         tvOverlay = findViewById(R.id.tvOverlay)
         btnClose = findViewById(R.id.btnClose)
+        edgeBar = findViewById(R.id.edgeBar)
+        btnEdgeHandle = findViewById(R.id.btnEdgeHandle)
 
         btnClose.setOnClickListener { finish() }
+        btnEdgeHandle.setOnClickListener {
+            if (edgeExpanded) collapseEdgeBar() else expandEdgeBar()
+        }
+        // Start tucked neatly against the right edge
+        edgeBar.post { collapseEdgeBar(instant = true) }
+
         surfaceView.holder.addCallback(this)
 
         surfaceView.setOnTouchListener { _, ev ->
             handleTouch(ev)
             true
+        }
+    }
+
+    private fun expandEdgeBar() {
+        edgeExpanded = true
+        btnEdgeHandle.text = "›"
+        btnEdgeHandle.alpha = 0.9f
+        edgeBar.animate().translationX(0f).setDuration(220).start()
+        mainHandler.removeCallbacks(autoHideEdgeRunnable)
+        mainHandler.postDelayed(autoHideEdgeRunnable, 3200)
+    }
+
+    private fun collapseEdgeBar(instant: Boolean = false) {
+        edgeExpanded = false
+        mainHandler.removeCallbacks(autoHideEdgeRunnable)
+        btnEdgeHandle.text = "‹"
+        btnEdgeHandle.alpha = 0.5f
+        val hideOffset = (edgeBar.width - btnEdgeHandle.width).coerceAtLeast(0).toFloat()
+        if (instant) {
+            edgeBar.translationX = hideOffset
+        } else {
+            edgeBar.animate().translationX(hideOffset).setDuration(220).start()
         }
     }
 
@@ -140,6 +174,7 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
     private fun stopAll() {
         running = false
         mainHandler.removeCallbacks(longPressRunnable)
+        mainHandler.removeCallbacks(autoHideEdgeRunnable)
         try { videoSocket?.close() } catch (_: Exception) {}
         try { inputSocket?.close() } catch (_: Exception) {}
         try { codec?.stop() } catch (_: Exception) {}
