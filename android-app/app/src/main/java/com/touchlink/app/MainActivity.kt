@@ -29,6 +29,18 @@ class MainActivity : AppCompatActivity() {
         btnConnect = findViewById(R.id.btnConnect)
         btnDiscover = findViewById(R.id.btnDiscover)
 
+        // Smooth native entrance animations
+        val headerBox = findViewById<android.view.View>(R.id.headerBox)
+        val cardBox = findViewById<android.view.View>(R.id.cardBox)
+        headerBox.alpha = 0f
+        headerBox.translationY = -24f
+        headerBox.animate().alpha(1f).translationY(0f).setDuration(420).start()
+
+        cardBox.alpha = 0f
+        cardBox.scaleX = 0.94f
+        cardBox.scaleY = 0.94f
+        cardBox.animate().alpha(1f).scaleX(1f).scaleY(1f).setStartDelay(120).setDuration(420).start()
+
         val prefs = getSharedPreferences("touchlink", Context.MODE_PRIVATE)
         val savedIp = prefs.getString("last_ip", "192.168.137.1") ?: "192.168.137.1"
         etIp.setText(savedIp)

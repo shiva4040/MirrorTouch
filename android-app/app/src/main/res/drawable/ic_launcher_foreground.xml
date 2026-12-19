@@ -1,0 +1,29 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Tablet / Mirror frame -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#38BDF8"
+        android:strokeWidth="4.5"
+        android:strokeLineJoin="round"
+        android:pathData="M28,34 L80,34 Q86,34 86,40 L86,68 Q86,74 80,74 L28,74 Q22,74 22,68 L22,40 Q22,34 28,34 Z" />
+    <!-- Inner screen glow -->
+    <path
+        android:fillColor="#1E3A8A"
+        android:fillAlpha="0.55"
+        android:pathData="M28,39 L80,39 L80,69 L28,69 Z" />
+    <!-- Touch ripple rings -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeAlpha="0.85"
+        android:strokeWidth="2.5"
+        android:pathData="M54,54m-11,0a11,11 0,1 1,22 0a11,11 0,1 1,-22 0" />
+    <!-- Touch dot -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,54m-4.5,0a4.5,4.5 0,1 1,9 0a4.5,4.5 0,1 1,-9 0" />
+</vector>
