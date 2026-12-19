@@ -315,6 +315,48 @@ def discovery_server():
             pass
 
 # ---------------------------------------------------------------------------
+# Auto Laptop Screen Brightness Dim (0% on connect, restore on disconnect)
+# ---------------------------------------------------------------------------
+_saved_brightness = None
+
+def get_laptop_brightness():
+    try:
+        res = subprocess.run(
+            ["powershell", "-NoProfile", "-Command",
+             "(Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightness).CurrentBrightness"],
+            capture_output=True, text=True, timeout=3,
+        )
+        val = int(res.stdout.strip().splitlines()[-1])
+        return max(0, min(100, val))
+    except Exception:
+        return None
+
+def set_laptop_brightness(level):
+    try:
+        lvl = max(0, min(100, int(level)))
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command",
+             f"(Get-WmiObject -Namespace root/WMI -Class WmiMonitorBrightnessMethods).WmiSetBrightness(1,{lvl})"],
+            capture_output=True, timeout=3,
+        )
+    except Exception:
+        pass
+
+def dim_laptop_screen():
+    global _saved_brightness
+    if _saved_brightness is None:
+        _saved_brightness = get_laptop_brightness()
+    set_laptop_brightness(0)
+    print(f"[Display] Laptop brightness dimmed to 0% (saved: {_saved_brightness}%)")
+
+def restore_laptop_screen():
+    global _saved_brightness
+    if _saved_brightness is not None:
+        set_laptop_brightness(_saved_brightness)
+        print(f"[Display] Laptop brightness restored to {_saved_brightness}%")
+        _saved_brightness = None
+
+# ---------------------------------------------------------------------------
 # Video streaming server
 # ---------------------------------------------------------------------------
 def test_ddagrab(ffmpeg_exe):
@@ -353,6 +395,7 @@ def handle_video_client(conn, addr, ffmpeg_exe, use_nvenc):
     enc_label = "NVIDIA NVENC" if use_nvenc else "CPU libx264"
     cap_label = "DXGI GPU" if use_ddagrab else "GDI"
     print(f"[Video] Streaming {w}x{h}@{FPS}fps via {cap_label} + {enc_label}...")
+    dim_laptop_screen()
 
     proc = subprocess.Popen(
         cmd,
@@ -381,6 +424,7 @@ def handle_video_client(conn, addr, ffmpeg_exe, use_nvenc):
     except (BrokenPipeError, ConnectionResetError, OSError):
         print(f"[Video] Client disconnected: {addr[0]}")
     finally:
+        restore_laptop_screen()
         try:
             proc.terminate()
             proc.wait(timeout=2)
@@ -594,6 +638,7 @@ if __name__ == "__main__":
     try:
         main()
     except KeyboardInterrupt:
+        restore_laptop_screen()
         restore_audio_to_laptop()
         print("\n[MirrorTouch] Stopped.")
         os._exit(0)
