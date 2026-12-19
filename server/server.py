@@ -24,7 +24,7 @@ AUDIO_PORT = 9996
 MIC_PORT = 9995
 DISCOVERY_PORT = 9997
 FPS = 60
-BITRATE = "10M"
+BITRATE = "4M"
 
 # Binary input packet format: >BHHhh (1 + 2 + 2 + 2 + 2 = 9 bytes)
 INPUT_STRUCT = struct.Struct(">BHHhh")
@@ -263,8 +263,8 @@ def build_ffmpeg_cmd(ffmpeg_exe, width, height, use_nvenc=True, use_ddagrab=Fals
             "-pix_fmt", "yuv420p",
             "-rc", "cbr",
             "-b:v", BITRATE,
-            "-maxrate", "12M",
-            "-bufsize", "2M",
+            "-maxrate", "6M",
+            "-bufsize", "500k",
             "-g", "30",
             "-bf", "0",
             "-zerolatency", "1",
@@ -279,8 +279,8 @@ def build_ffmpeg_cmd(ffmpeg_exe, width, height, use_nvenc=True, use_ddagrab=Fals
             "-profile:v", "baseline",
             "-pix_fmt", "yuv420p",
             "-b:v", BITRATE,
-            "-maxrate", "12M",
-            "-bufsize", "2M",
+            "-maxrate", "6M",
+            "-bufsize", "500k",
             "-g", "30",
             "-bf", "0",
             "-x264-params", "repeat-headers=1:scenecut=0",

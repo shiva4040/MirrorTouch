@@ -94,9 +94,7 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
     private lateinit var btnEdgeHandle: TextView
     private lateinit var edgeMenu: View
     private lateinit var btnMode: Button
-    private lateinit var btnGameMode: Button
     private lateinit var btnKeyboard: Button
-    private lateinit var btnMicToggle: Button
     private lateinit var btnClose: Button
     private lateinit var gameOverlay: View
     private lateinit var keyboardBar: View
@@ -134,7 +132,8 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
         override fun run() {
             if (!running) return
             val fps = frameCounter.getAndSet(0)
-            tvHud.text = "$fps FPS"
+            val modeLabel = if (touchMode) "TOUCH" else "TRACKPAD"
+            tvHud.text = "$fps FPS • $modeLabel"
             mainHandler.postDelayed(this, 1000)
         }
     }
@@ -179,9 +178,7 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
         btnEdgeHandle = findViewById(R.id.btnEdgeHandle)
         edgeMenu = findViewById(R.id.edgeMenu)
         btnMode = findViewById(R.id.btnMode)
-        btnGameMode = findViewById(R.id.btnGameMode)
         btnKeyboard = findViewById(R.id.btnKeyboard)
-        btnMicToggle = findViewById(R.id.btnMicToggle)
         btnClose = findViewById(R.id.btnClose)
         gameOverlay = findViewById(R.id.gameOverlay)
         keyboardBar = findViewById(R.id.keyboardBar)
@@ -203,20 +200,9 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
         btnMode.setOnClickListener { v ->
             v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
             touchMode = !touchMode
-            btnMode.text = if (touchMode) "Touch" else "Pad"
-            resetAutoHide()
-        }
-
-        btnGameMode.setOnClickListener { v ->
-            v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-            gameMode = !gameMode
-            btnGameMode.text = if (gameMode) "Game: ON" else "Game: OFF"
-            gameOverlay.visibility = if (gameMode) View.VISIBLE else View.GONE
-            if (gameMode) {
-                gameOverlay.bringToFront()
-                edgeMenu.bringToFront()
-                btnEdgeHandle.bringToFront()
-            }
+            btnMode.text = if (touchMode) "Touch" else "Trackpad"
+            val modeLabel = if (touchMode) "TOUCH" else "TRACKPAD"
+            tvHud.text = "-- FPS • $modeLabel"
             resetAutoHide()
         }
 
@@ -226,31 +212,13 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
             openSoftKeyboard()
         }
 
-        btnMicToggle.setOnClickListener { v ->
-            v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-            micEnabled = !micEnabled
-            btnMicToggle.text = if (micEnabled) "Mic: ON" else "Mic: OFF"
-            btnMicToggle.setTextColor(if (micEnabled) 0xFF86EFAC.toInt() else 0xFFFCA5A5.toInt())
-            if (!micEnabled) {
-                try { micSocket?.close() } catch (_: Exception) {}
-                try { audioRecord?.stop(); audioRecord?.release() } catch (_: Exception) {}
-                audioRecord = null
-            }
-            resetAutoHide()
-        }
-
         btnClose.setOnClickListener { v ->
             v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
             finish()
         }
 
-        // Special key buttons inside slim side panel
+        // Only Esc added to the original compact side panel
         bindQuickKey(R.id.btnEsc, VK_ESCAPE)
-        bindQuickKey(R.id.btnWin, VK_LWIN)
-        bindQuickKey(R.id.btnTab, VK_TAB)
-        bindQuickCombo(R.id.btnAltTab, VK_MENU, VK_TAB)
-        bindQuickCombo(R.id.btnCopyKey, VK_CONTROL, VK_C)
-        bindQuickCombo(R.id.btnPasteKey, VK_CONTROL, VK_V)
 
         // Game console hold/release buttons (Minecraft / FPS ready!)
         bindHoldKey(R.id.btnKeyW, VK_W)
