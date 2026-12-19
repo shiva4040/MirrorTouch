@@ -36,6 +36,8 @@ import android.widget.PopupWindow
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import java.io.BufferedInputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
@@ -210,6 +212,17 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
 
         surfaceView.setZOrderMediaOverlay(false)
         btnEdgeHandle.bringToFront()
+
+        // Lift keyboardBar cleanly RIGHT above Samsung soft keyboard in fullscreen mode!
+        val rootView = findViewById<View>(R.id.streamRoot)
+        ViewCompat.setOnApplyWindowInsetsListener(rootView) { _, insets ->
+            val imeHeight = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+            keyboardBar.translationY = -imeHeight.toFloat()
+            if (imeHeight > 0 && keyboardBar.visibility == View.VISIBLE) {
+                keyboardBar.bringToFront()
+            }
+            insets
+        }
 
         btnKeyDone.setOnClickListener { hideSoftKeyboard() }
 
