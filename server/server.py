@@ -121,17 +121,19 @@ def _send_mouse(dx, dy, flags, mouse_data=0):
     user32.SendInput(1, ctypes.byref(inp), ctypes.sizeof(INPUT))
 
 def _send_key(vk):
+    scan = user32.MapVirtualKeyW(vk, 0)
     down = INPUT(type=INPUT_KEYBOARD)
-    down.ki = KEYBDINPUT(wVk=vk, wScan=0, dwFlags=0, time=0, dwExtraInfo=None)
+    down.ki = KEYBDINPUT(wVk=vk, wScan=scan, dwFlags=0, time=0, dwExtraInfo=None)
     up = INPUT(type=INPUT_KEYBOARD)
-    up.ki = KEYBDINPUT(wVk=vk, wScan=0, dwFlags=KEYEVENTF_KEYUP, time=0, dwExtraInfo=None)
+    up.ki = KEYBDINPUT(wVk=vk, wScan=scan, dwFlags=KEYEVENTF_KEYUP, time=0, dwExtraInfo=None)
     arr = (INPUT * 2)(down, up)
     user32.SendInput(2, arr, ctypes.sizeof(INPUT))
 
 def _send_key_state(vk, is_up=False):
+    scan = user32.MapVirtualKeyW(vk, 0)
     flags = KEYEVENTF_KEYUP if is_up else 0
     inp = INPUT(type=INPUT_KEYBOARD)
-    inp.ki = KEYBDINPUT(wVk=vk, wScan=0, dwFlags=flags, time=0, dwExtraInfo=None)
+    inp.ki = KEYBDINPUT(wVk=vk, wScan=scan, dwFlags=flags, time=0, dwExtraInfo=None)
     user32.SendInput(1, ctypes.byref(inp), ctypes.sizeof(INPUT))
 
 def _send_key_combo(mod_vk, key_vk):

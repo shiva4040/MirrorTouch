@@ -99,6 +99,7 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
     private lateinit var edgeMenu: View
     private lateinit var edgePopup: PopupWindow
     private lateinit var btnMode: Button
+    private lateinit var btnGameMode: Button
     private lateinit var btnKeyboard: Button
     private lateinit var btnClose: Button
     private lateinit var gameOverlay: View
@@ -202,6 +203,7 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
 
         tvHud = edgeMenu.findViewById(R.id.tvHud)
         btnMode = edgeMenu.findViewById(R.id.btnMode)
+        btnGameMode = edgeMenu.findViewById(R.id.btnGameMode)
         btnKeyboard = edgeMenu.findViewById(R.id.btnKeyboard)
         btnClose = edgeMenu.findViewById(R.id.btnClose)
 
@@ -237,6 +239,18 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
             btnMode.text = if (touchMode) "Touch" else "Trackpad"
             val modeLabel = if (touchMode) "TOUCH" else "TRACKPAD"
             tvHud.text = "-- FPS • $modeLabel"
+            resetAutoHide()
+        }
+
+        btnGameMode.setOnClickListener { v ->
+            v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            gameMode = !gameMode
+            btnGameMode.text = if (gameMode) "Game Pad: ON" else "Game Pad: OFF"
+            gameOverlay.visibility = if (gameMode) View.VISIBLE else View.GONE
+            if (gameMode) {
+                gameOverlay.bringToFront()
+                btnEdgeHandle.bringToFront()
+            }
             resetAutoHide()
         }
 
