@@ -101,9 +101,13 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
         }
     }
 
-    // Touch gesture state
+    // Touch gesture state (Tap = Click, 2x Tap = Double-Click, Tap-then-Hold/Drag = Selection Box!)
     private var downX = 0f
     private var downY = 0f
+    private var lastTapUpTime = 0L
+    private var lastTapX = 0f
+    private var lastTapY = 0f
+    private var isDragHolding = false
     private var isMoving = false
     private var longPressTriggered = false
     private var twoFingerActive = false
@@ -114,7 +118,7 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
     private var lastScrollSentMs = 0L
 
     private val longPressRunnable = Runnable {
-        if (!twoFingerActive && !isMoving) {
+        if (!twoFingerActive && !isMoving && !isDragHolding) {
             longPressTriggered = true
             val (nx, ny) = mapToNorm(downX, downY)
             sendEvent(EVT_RIGHT_CLICK, nx, ny, 0, 0)
@@ -359,20 +363,36 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
                 twoFingerActive = false
                 longPressTriggered = false
                 isMoving = false
+                isDragHolding = false
                 downX = ev.x
                 downY = ev.y
                 lastScrollY = ev.y
                 lastScrollX = ev.x
                 accScrollY = 0f
                 accScrollX = 0f
-                if (!touchMode) {
-                    val (nx, ny) = mapToNorm(ev.x, ev.y)
-                    sendEvent(EVT_MOVE, nx, ny, 0, 0)
+
+                val now = System.currentTimeMillis()
+                val nearLast = abs(ev.x - lastTapX) < 42f && abs(ev.y - lastTapY) < 42f
+                if (now - lastTapUpTime < 340L && nearLast) {
+                    // Double-tap-and-drag! Hold left mouse button down for Windows selection box / drag
+                    isDragHolding = true
+                    val (nx, ny) = mapToNorm(lastTapX, lastTapY)
+                    sendEvent(EVT_DOWN, nx, ny, 0, 0)
+                } else {
+                    if (!touchMode) {
+                        val (nx, ny) = mapToNorm(ev.x, ev.y)
+                        sendEvent(EVT_MOVE, nx, ny, 0, 0)
+                    }
+                    mainHandler.postDelayed(longPressRunnable, 480)
                 }
-                mainHandler.postDelayed(longPressRunnable, 480)
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
                 mainHandler.removeCallbacks(longPressRunnable)
+                if (isDragHolding) {
+                    val (nx, ny) = mapToNorm(ev.x, ev.y)
+                    sendEvent(EVT_UP, nx, ny, 0, 0)
+                    isDragHolding = false
+                }
                 if (ev.pointerCount == 2) {
                     twoFingerActive = true
                     lastScrollY = (ev.getY(0) + ev.getY(1)) / 2f
@@ -381,6 +401,12 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
             }
             MotionEvent.ACTION_MOVE -> {
                 if (longPressTriggered) return
+                if (isDragHolding) {
+                    // Actively dragging with left button held down (blue selection box, window drag, text select!)
+                    val (nx, ny) = mapToNorm(ev.x, ev.y)
+                    sendEvent(EVT_MOVE, nx, ny, 0, 0)
+                    return
+                }
                 val curY = if (twoFingerActive && ev.pointerCount >= 2) (ev.getY(0) + ev.getY(1)) / 2f else ev.y
                 val curX = if (twoFingerActive && ev.pointerCount >= 2) (ev.getX(0) + ev.getX(1)) / 2f else ev.x
                 val dyTotal = abs(curY - downY)
@@ -421,14 +447,26 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 mainHandler.removeCallbacks(longPressRunnable)
-                if (!longPressTriggered && !isMoving) {
+                if (isDragHolding) {
+                    // Release left button cleanly (finishes selection box OR completes 2nd click of double-click!)
+                    val (nx, ny) = mapToNorm(ev.x, ev.y)
+                    sendEvent(EVT_UP, nx, ny, 0, 0)
+                    isDragHolding = false
+                    lastTapUpTime = 0L
+                } else if (!longPressTriggered && !isMoving) {
                     val (nx, ny) = mapToNorm(ev.x, ev.y)
                     if (twoFingerActive) {
                         sendEvent(EVT_RIGHT_CLICK, nx, ny, 0, 0)
+                        lastTapUpTime = 0L
                     } else {
                         sendEvent(EVT_DOWN, nx, ny, 0, 0)
                         sendEvent(EVT_UP, nx, ny, 0, 0)
+                        lastTapUpTime = System.currentTimeMillis()
+                        lastTapX = ev.x
+                        lastTapY = ev.y
                     }
+                } else {
+                    lastTapUpTime = 0L
                 }
                 isMoving = false
                 twoFingerActive = false
