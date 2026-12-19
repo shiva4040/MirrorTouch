@@ -1,0 +1,12 @@
+<resources>
+    <style name="Theme.TouchLink" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">#3B82F6</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="android:windowBackground">#0B0F19</item>
+    </style>
+
+    <style name="Theme.TouchLink.Fullscreen" parent="Theme.TouchLink">
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:windowBackground">#000000</item>
+    </style>
+</resources>
