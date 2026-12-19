@@ -202,7 +202,7 @@ def build_ffmpeg_cmd(ffmpeg_exe, width, height, use_nvenc=True, use_ddagrab=Fals
             "-fflags", "nobuffer",
             "-flags", "low_delay",
             "-f", "lavfi",
-            "-i", f"ddagrab=output_idx=0:framerate={FPS}:draw_mouse=1",
+            "-i", f"ddagrab=output_idx=0:framerate={FPS}:draw_mouse=0",
             "-an",
             "-vf", f"hwdownload,format=bgra,scale={w}:{h}",
         ]
@@ -216,7 +216,7 @@ def build_ffmpeg_cmd(ffmpeg_exe, width, height, use_nvenc=True, use_ddagrab=Fals
             "-flags", "low_delay",
             "-f", "gdigrab",
             "-framerate", str(FPS),
-            "-draw_mouse", "1",
+            "-draw_mouse", "0",
             "-offset_x", "0",
             "-offset_y", "0",
             "-video_size", f"{w}x{h}",
