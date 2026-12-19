@@ -20,20 +20,6 @@
         android:textStyle="bold" />
 
     <Button
-        android:id="@+id/btnMode"
-        android:layout_width="match_parent"
-        android:layout_height="36dp"
-        android:backgroundTint="#1E293B"
-        android:insetTop="0dp"
-        android:insetBottom="0dp"
-        android:padding="0dp"
-        android:text="Touch"
-        android:textAllCaps="false"
-        android:textColor="#93C5FD"
-        android:textSize="12sp"
-        android:textStyle="bold" />
-
-    <Button
         android:id="@+id/btnGameMode"
         android:layout_width="match_parent"
         android:layout_height="36dp"
@@ -64,6 +50,21 @@
         android:textStyle="bold" />
 
     <Button
+        android:id="@+id/btnWin"
+        android:layout_width="match_parent"
+        android:layout_height="38dp"
+        android:layout_marginTop="6dp"
+        android:backgroundTint="#1E3A8A"
+        android:insetTop="0dp"
+        android:insetBottom="0dp"
+        android:padding="0dp"
+        android:text="⊞ Win"
+        android:textAllCaps="false"
+        android:textColor="#93C5FD"
+        android:textSize="12sp"
+        android:textStyle="bold" />
+
+    <Button
         android:id="@+id/btnEsc"
         android:layout_width="match_parent"
         android:layout_height="38dp"
@@ -76,6 +77,21 @@
         android:textAllCaps="false"
         android:textColor="#FFFFFF"
         android:textSize="12sp"
+        android:textStyle="bold" />
+
+    <Button
+        android:id="@+id/btnGuide"
+        android:layout_width="match_parent"
+        android:layout_height="34dp"
+        android:layout_marginTop="6dp"
+        android:backgroundTint="#0F172A"
+        android:insetTop="0dp"
+        android:insetBottom="0dp"
+        android:padding="0dp"
+        android:text="Guide"
+        android:textAllCaps="false"
+        android:textColor="#7DD3FC"
+        android:textSize="11sp"
         android:textStyle="bold" />
 
     <Button

@@ -22,11 +22,13 @@ VIDEO_PORT = 9998
 INPUT_PORT = 9999
 AUDIO_PORT = 9996
 MIC_PORT = 9995
+UPDATE_PORT = 9994
 DISCOVERY_PORT = 9997
 FPS = 60
 BITRATE = "4M"
 KEEP_HOTSPOT_ON = True
 HOTSPOT_CHECK_INTERVAL = 30  # seconds (keeps Windows Mobile Hotspot always ON)
+_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 # Binary input packet format: >BHHhh (1 + 2 + 2 + 2 + 2 = 9 bytes)
 INPUT_STRUCT = struct.Struct(">BHHhh")
@@ -41,6 +43,9 @@ EVT_KEY_DOWN = 7
 EVT_KEY_UP = 8
 EVT_REL_MOVE = 9  # Relative mouse delta (dx, dy) for 3D games like Minecraft
 EVT_KEY_COMBO = 10  # Modifier VK in nx, key VK in ny (e.g. Ctrl+C, Alt+Tab)
+EVT_DOWN_HERE = 11  # Left button down at current cursor position (real touchpad mode)
+EVT_UP_HERE = 12  # Left button up at current cursor position (real touchpad mode)
+EVT_RIGHT_CLICK_HERE = 13  # Right click at current cursor position (real touchpad mode)
 
 # ---------------------------------------------------------------------------
 # Windows DPI awareness & Win32 SendInput
@@ -154,11 +159,14 @@ def _send_unicode(code_unit):
     user32.SendInput(2, arr, ctypes.sizeof(INPUT))
 
 def move_mouse_norm(nx, ny):
-    # nx, ny in 0..65535 -> exact pixel position on primary monitor
+    # nx, ny in 0..65535 -> hardware-level absolute SendInput event
+    # Works universally for desktop drag boxes, text selection, browsers, and games!
+    ax = max(0, min(65535, int(nx)))
+    ay = max(0, min(65535, int(ny)))
+    _send_mouse(ax, ay, MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE)
     sw, sh = get_screen_size()
-    px = max(0, min(sw - 1, int((nx / 65535.0) * (sw - 1))))
-    py = max(0, min(sh - 1, int((ny / 65535.0) * (sh - 1))))
-    user32.SetCursorPos(px, py)
+    px = max(0, min(sw - 1, int((ax / 65535.0) * (sw - 1))))
+    py = max(0, min(sh - 1, int((ay / 65535.0) * (sh - 1))))
     return px, py
 
 _input_log_count = 0
@@ -198,6 +206,14 @@ def handle_input_event(evt_type, nx, ny, dx, dy):
         _send_mouse(dx, dy, MOUSEEVENTF_MOVE)
     elif evt_type == EVT_KEY_COMBO:
         _send_key_combo(nx, ny)
+    elif evt_type == EVT_DOWN_HERE:
+        _send_mouse(0, 0, MOUSEEVENTF_LEFTDOWN)
+    elif evt_type == EVT_UP_HERE:
+        _send_mouse(0, 0, MOUSEEVENTF_LEFTUP)
+    elif evt_type == EVT_RIGHT_CLICK_HERE:
+        _send_mouse(0, 0, MOUSEEVENTF_RIGHTDOWN)
+        time.sleep(0.02)
+        _send_mouse(0, 0, MOUSEEVENTF_RIGHTUP)
 
 # ---------------------------------------------------------------------------
 # FFmpeg discovery & command builder
@@ -270,12 +286,12 @@ def build_ffmpeg_cmd(ffmpeg_exe, width, height, use_nvenc=True, use_ddagrab=Fals
             "-color_trc", "bt709",
             "-color_range", "tv",
             "-rc", "vbr",
-            "-cq", "21",
+            "-cq", "19",
             "-qmin", "16",
-            "-qmax", "28",
-            "-b:v", "0",
-            "-maxrate", "10M",
-            "-bufsize", "1M",
+            "-qmax", "22",
+            "-b:v", "10M",
+            "-maxrate", "12M",
+            "-bufsize", "2M",
             "-g", "60",
             "-bf", "0",
             "-zerolatency", "1",
@@ -293,9 +309,9 @@ def build_ffmpeg_cmd(ffmpeg_exe, width, height, use_nvenc=True, use_ddagrab=Fals
             "-color_primaries", "bt709",
             "-color_trc", "bt709",
             "-color_range", "tv",
-            "-crf", "23",
-            "-maxrate", "8M",
-            "-bufsize", "1M",
+            "-crf", "20",
+            "-maxrate", "10M",
+            "-bufsize", "2M",
             "-g", "60",
             "-bf", "0",
             "-x264-params", "repeat-headers=1:scenecut=0",
@@ -310,6 +326,7 @@ def test_nvenc(ffmpeg_exe):
              "-c:v", "h264_nvenc", "-f", "null", "-"],
             capture_output=True,
             timeout=5,
+            creationflags=_NO_WINDOW,
         )
         return res.returncode == 0
     except Exception:
@@ -359,15 +376,21 @@ def discovery_server():
 # Auto Laptop Screen Brightness Dim (0% on connect, restore on disconnect)
 # ---------------------------------------------------------------------------
 _saved_brightness = None
+_active_video_clients = 0
+_display_lock = threading.Lock()
 
 def get_laptop_brightness():
     try:
         res = subprocess.run(
             ["powershell", "-NoProfile", "-Command",
              "(Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightness).CurrentBrightness"],
-            capture_output=True, text=True, timeout=3,
+            capture_output=True, text=True, timeout=10,
+            creationflags=_NO_WINDOW,
         )
-        val = int(res.stdout.strip().splitlines()[-1])
+        lines = [ln.strip() for ln in (res.stdout or "").splitlines() if ln.strip()]
+        if not lines:
+            return None
+        val = int(lines[-1])
         return max(0, min(100, val))
     except Exception:
         return None
@@ -375,27 +398,45 @@ def get_laptop_brightness():
 def set_laptop_brightness(level):
     try:
         lvl = max(0, min(100, int(level)))
-        subprocess.run(
+        res = subprocess.run(
             ["powershell", "-NoProfile", "-Command",
-             f"(Get-WmiObject -Namespace root/WMI -Class WmiMonitorBrightnessMethods).WmiSetBrightness(1,{lvl})"],
-            capture_output=True, timeout=3,
+             f"$m = Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightnessMethods; "
+             f"if ($m) {{ Invoke-CimMethod -InputObject $m -MethodName WmiSetBrightness -Arguments @{{Timeout=1; Brightness=[byte]{lvl}}} | Out-Null }}"],
+            capture_output=True, text=True, timeout=10,
+            creationflags=_NO_WINDOW,
         )
+        if res.returncode != 0:
+            subprocess.run(
+                ["powershell", "-NoProfile", "-Command",
+                 f"(Get-WmiObject -Namespace root/WMI -Class WmiMonitorBrightnessMethods).WmiSetBrightness(1,{lvl})"],
+                capture_output=True, timeout=10,
+                creationflags=_NO_WINDOW,
+            )
     except Exception:
         pass
 
 def dim_laptop_screen():
-    global _saved_brightness
-    if _saved_brightness is None:
-        _saved_brightness = get_laptop_brightness()
-    set_laptop_brightness(0)
-    print(f"[Display] Laptop brightness dimmed to 0% (saved: {_saved_brightness}%)")
+    global _saved_brightness, _active_video_clients
+    with _display_lock:
+        _active_video_clients += 1
+        if _active_video_clients == 1:
+            cur = get_laptop_brightness()
+            _saved_brightness = cur if (cur is not None and cur >= 15) else 65
+            set_laptop_brightness(0)
+            print(f"[Display] Laptop brightness dimmed to 0% (saved: {_saved_brightness}%)")
 
-def restore_laptop_screen():
-    global _saved_brightness
-    if _saved_brightness is not None:
-        set_laptop_brightness(_saved_brightness)
-        print(f"[Display] Laptop brightness restored to {_saved_brightness}%")
-        _saved_brightness = None
+def restore_laptop_screen(force=False):
+    global _saved_brightness, _active_video_clients
+    with _display_lock:
+        if force:
+            _active_video_clients = 0
+        else:
+            _active_video_clients = max(0, _active_video_clients - 1)
+        if _active_video_clients == 0:
+            target = _saved_brightness if (_saved_brightness is not None and _saved_brightness >= 15) else 65
+            set_laptop_brightness(target)
+            print(f"[Display] Laptop brightness restored to {target}%")
+            _saved_brightness = None
 
 # ---------------------------------------------------------------------------
 # Video streaming server
@@ -407,6 +448,7 @@ def test_ddagrab(ffmpeg_exe):
              "-vf", "hwdownload,format=bgra", "-frames:v", "1", "-f", "null", "-"],
             capture_output=True,
             timeout=4,
+            creationflags=_NO_WINDOW,
         )
         return res.returncode == 0
     except Exception:
@@ -415,6 +457,8 @@ def test_ddagrab(ffmpeg_exe):
 def handle_video_client(conn, addr, ffmpeg_exe, use_nvenc):
     print(f"[Video] Client connected: {addr[0]}:{addr[1]}")
     conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+    conn.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+    conn.settimeout(3.0)
     try:
         conn.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 256 * 1024)
     except Exception:
@@ -443,6 +487,7 @@ def handle_video_client(conn, addr, ffmpeg_exe, use_nvenc):
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         bufsize=0,
+        creationflags=_NO_WINDOW,
     )
 
     def log_stderr():
@@ -462,7 +507,7 @@ def handle_video_client(conn, addr, ffmpeg_exe, use_nvenc):
             if not chunk:
                 break
             conn.sendall(chunk)
-    except (BrokenPipeError, ConnectionResetError, OSError):
+    except (BrokenPipeError, ConnectionResetError, TimeoutError, socket.timeout, OSError):
         print(f"[Video] Client disconnected: {addr[0]}")
     finally:
         restore_laptop_screen()
@@ -539,29 +584,113 @@ def _svv_path():
     p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tools", "SoundVolumeView.exe")
     return p if os.path.exists(p) else None
 
-def set_default_audio(device_name, role="all"):
+def _svv_run(*args, timeout=4):
     svv = _svv_path()
     if not svv:
         return False
     try:
-        subprocess.run([svv, "/SetDefault", device_name, role], capture_output=True, timeout=3)
-        return True
+        res = subprocess.run(
+            [svv, *args],
+            capture_output=True,
+            timeout=timeout,
+            creationflags=_NO_WINDOW,
+        )
+        return res.returncode == 0
     except Exception:
         return False
 
-def switch_audio_to_tablet():
-    # Silence laptop speakers by routing default playback into Hi-Fi Cable Input
-    # (which our WASAPI loopback streams straight to the tablet speaker!)
-    ok_out = set_default_audio("Hi-Fi Cable Input", "all")
-    ok_in = set_default_audio("Hi-Fi Cable Output", "all")
-    if ok_out or ok_in:
-        print("[Audio] Auto-switched Windows audio -> Hi-Fi Cable (Laptop muted, routing to tablet)")
+def set_default_audio(device_name, role="all"):
+    return _svv_run("/SetDefault", device_name, role)
 
-def restore_audio_to_laptop():
-    ok_out = set_default_audio("Speaker", "all")
-    ok_in = set_default_audio("Microphone Array", "all")
-    if ok_out or ok_in:
-        print("[Audio] Auto-restored Windows audio -> Laptop Speaker & Microphone Array")
+def unmute_and_ensure_volume(device_name):
+    _svv_run("/Unmute", device_name)
+
+_audio_lock = threading.Lock()
+_active_audio_clients = 0
+_mic_lock = threading.Lock()
+_active_mic_clients = 0
+
+def _get_default_render_name():
+    svv = _svv_path()
+    if not svv:
+        return None
+    tmp = os.path.join(os.environ.get("TEMP", "."), f"mt_svv_{os.getpid()}.csv")
+    try:
+        subprocess.run([svv, "/scomma", tmp], capture_output=True, timeout=4, creationflags=_NO_WINDOW)
+        if not os.path.exists(tmp):
+            return None
+        import csv
+        with open(tmp, "r", encoding="utf-8-sig", errors="ignore") as f:
+            for row in csv.DictReader(f):
+                if row.get("Type") == "Device" and row.get("Direction") == "Render" and row.get("Default") == "Render":
+                    return row.get("Name", "")
+    except Exception:
+        return None
+    finally:
+        try:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+        except Exception:
+            pass
+    return None
+
+def switch_audio_to_tablet():
+    # Silence laptop speakers by routing default playback into Virtual Speakers
+    # (which our WASAPI loopback streams straight to the tablet speaker!)
+    # This keeps Hi-Fi Cable completely free for the tablet mic (ZERO feedback!).
+    global _active_audio_clients
+    with _audio_lock:
+        _active_audio_clients += 1
+        unmute_and_ensure_volume("Virtual Speakers")
+        ok_out = set_default_audio("Virtual Speakers", "all")
+        if ok_out:
+            print(f"[Audio] Auto-switched Windows playback -> Virtual Speakers (clients={_active_audio_clients})")
+
+def restore_audio_to_laptop(force=False):
+    global _active_audio_clients
+    with _audio_lock:
+        if force:
+            _active_audio_clients = 0
+        else:
+            _active_audio_clients = max(0, _active_audio_clients - 1)
+        if _active_audio_clients == 0:
+            ok_out = set_default_audio("Speaker", "all")
+            if ok_out:
+                print("[Audio] Auto-restored Windows playback -> Laptop Speaker")
+        if force:
+            set_default_audio("Microphone Array", "all")
+
+def ensure_audio_routing_active():
+    with _audio_lock:
+        if _active_audio_clients <= 0:
+            return
+    cur = _get_default_render_name()
+    if cur is not None and "virtual speakers" not in cur.lower():
+        unmute_and_ensure_volume("Virtual Speakers")
+        if set_default_audio("Virtual Speakers", "all"):
+            print(f"[Audio] Self-healed playback route from '{cur}' -> Virtual Speakers")
+
+def switch_mic_to_tablet():
+    global _active_mic_clients
+    with _mic_lock:
+        _active_mic_clients += 1
+        unmute_and_ensure_volume("Hi-Fi Cable Input")
+        unmute_and_ensure_volume("Hi-Fi Cable Output")
+        ok_in = set_default_audio("Hi-Fi Cable Output", "all")
+        if ok_in:
+            print(f"[Mic] Auto-switched Windows recording -> Hi-Fi Cable Output (clients={_active_mic_clients})")
+
+def restore_mic_to_laptop(force=False):
+    global _active_mic_clients
+    with _mic_lock:
+        if force:
+            _active_mic_clients = 0
+        else:
+            _active_mic_clients = max(0, _active_mic_clients - 1)
+        if _active_mic_clients == 0:
+            ok_in = set_default_audio("Microphone Array", "all")
+            if ok_in:
+                print("[Mic] Auto-restored Windows recording -> Microphone Array")
 
 def handle_audio_client(conn, addr):
     print(f"[Audio] Client connected: {addr[0]}:{addr[1]}")
@@ -583,7 +712,7 @@ def handle_audio_client(conn, addr):
         wasapi = p.get_host_api_info_by_type(pyaudio.paWASAPI)
         target_lb = None
         for lb in p.get_loopback_device_info_generator():
-            if "hi-fi cable input" in lb["name"].lower():
+            if "virtual speakers" in lb["name"].lower():
                 target_lb = lb
                 break
         if target_lb is None:
@@ -608,9 +737,14 @@ def handle_audio_client(conn, addr):
             input_device_index=default_out["index"],
             frames_per_buffer=chunk_frames,
         )
+        last_route_check = time.monotonic()
         while True:
             data = stream.read(chunk_frames, exception_on_overflow=False)
             conn.sendall(data)
+            now = time.monotonic()
+            if now - last_route_check >= 6.0:
+                last_route_check = now
+                threading.Thread(target=ensure_audio_routing_active, daemon=True).start()
     except (BrokenPipeError, ConnectionResetError, OSError):
         pass
     except Exception as e:
@@ -665,37 +799,64 @@ def handle_mic_client(conn, addr):
             hdr += chunk
         rate, channels = struct.unpack(">II", hdr)
 
-        # IMPORTANT: Do NOT route tablet mic into the same Hi-Fi Cable Input
-        # that audio_server is capturing (that creates an instant screeching feedback loop!).
-        # Prefer a separate virtual mic playback device if available.
+        # Route tablet mic into VB-Audio Hi-Fi Cable Input (which cleanly feeds
+        # Hi-Fi Cable Output!). Because audio_server captures Virtual Speakers [Loopback],
+        # PC playback and tablet mic are 100% isolated -> ZERO feedback or echo!
         target_out = None
+        wasapi_idx = None
+        try:
+            wasapi_idx = p.get_host_api_info_by_type(pyaudio.paWASAPI)["index"]
+        except Exception:
+            pass
+        candidates = []
         for i in range(p.get_device_count()):
             info = p.get_device_info_by_index(i)
             name_l = info["name"].lower()
-            if info["maxOutputChannels"] > 0 and "virtual speakers" in name_l:
-                target_out = info
-                break
+            if info["maxOutputChannels"] > 0 and "hi-fi cable input" in name_l:
+                is_wasapi = (wasapi_idx is not None and info.get("hostApi") == wasapi_idx)
+                candidates.append((0 if is_wasapi else 1, i, info))
+        if candidates:
+            candidates.sort(key=lambda x: x[0])
+            target_out = candidates[0][2]
         if target_out is None:
-            print("[Mic] Skipped loopback route to prevent feedback squeal/echo (no separate virtual mic output).")
+            print("[Mic] Hi-Fi Cable Input not found! Cannot route tablet mic.")
             while conn.recv(4096):
                 pass
             return
 
         out_channels = min(2, int(target_out["maxOutputChannels"])) or 1
+        out_rate = int(target_out["defaultSampleRate"]) or rate
         stream = p.open(
             format=pyaudio.paInt16,
-            channels=channels,
-            rate=rate,
+            channels=out_channels,
+            rate=out_rate,
             output=True,
             output_device_index=target_out["index"],
             frames_per_buffer=512,
         )
-        print(f"[Mic] Routing tablet mic ({rate}Hz, {channels}ch) -> {target_out['name']} (out_ch={out_channels})")
+        switch_mic_to_tablet()
+        print(f"[Mic] Routing tablet mic ({rate}Hz, {channels}ch) -> {target_out['name']} ({out_rate}Hz, {out_channels}ch)")
+        import array
+        pending = b""
         while True:
             data = conn.recv(4096)
             if not data:
                 break
-            stream.write(data)
+            data = pending + data
+            even_len = len(data) - (len(data) % 2)
+            pending = data[even_len:]
+            data = data[:even_len]
+            if not data:
+                continue
+            if channels == 1 and out_channels == 2:
+                mono = array.array("h")
+                mono.frombytes(data)
+                stereo = array.array("h", [0]) * (len(mono) * 2)
+                stereo[0::2] = mono
+                stereo[1::2] = mono
+                stream.write(stereo.tobytes())
+            else:
+                stream.write(data)
     except (BrokenPipeError, ConnectionResetError, OSError):
         pass
     except Exception as e:
@@ -710,6 +871,7 @@ def handle_mic_client(conn, addr):
             pass
         p.terminate()
         conn.close()
+        restore_mic_to_laptop()
 
 def mic_server():
     srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -753,6 +915,87 @@ def hotspot_watchdog():
             last_status = status
         time.sleep(HOTSPOT_CHECK_INTERVAL)
 
+def _get_apk_info():
+    import json, re
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    apk_path = os.path.join(root, "MirrorTouch.apk")
+    gradle_path = os.path.join(root, "android-app", "app", "build.gradle.kts")
+    ver_code = 1
+    ver_name = "1.0"
+    if os.path.exists(gradle_path):
+        try:
+            with open(gradle_path, "r", encoding="utf-8", errors="ignore") as f:
+                txt = f.read()
+            m_code = re.search(r"versionCode\s*=\s*(\d+)", txt)
+            m_name = re.search(r'versionName\s*=\s*"([^"]+)"', txt)
+            if m_code:
+                ver_code = int(m_code.group(1))
+            if m_name:
+                ver_name = m_name.group(1)
+        except Exception:
+            pass
+    if os.path.exists(apk_path):
+        st = os.stat(apk_path)
+        return apk_path, {
+            "versionCode": ver_code,
+            "versionName": ver_name,
+            "size": st.st_size,
+            "mtime": int(st.st_mtime),
+        }
+    return None, None
+
+def update_server():
+    import json
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    class UpdateHandler(BaseHTTPRequestHandler):
+        def log_message(self, format, *args):
+            pass
+
+        def do_GET(self):
+            apk_path, info = _get_apk_info()
+            if self.path.startswith("/version"):
+                if not info:
+                    self.send_response(404)
+                    self.end_headers()
+                    return
+                body = json.dumps(info).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            elif self.path.startswith("/MirrorTouch.apk"):
+                if not apk_path or not os.path.exists(apk_path):
+                    self.send_response(404)
+                    self.end_headers()
+                    return
+                try:
+                    size = os.path.getsize(apk_path)
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/vnd.android.package-archive")
+                    self.send_header("Content-Length", str(size))
+                    self.end_headers()
+                    with open(apk_path, "rb") as f:
+                        while True:
+                            chunk = f.read(65536)
+                            if not chunk:
+                                break
+                            self.wfile.write(chunk)
+                    print(f"[Update] Served MirrorTouch.apk ({size} bytes) to {self.client_address[0]}")
+                except (BrokenPipeError, ConnectionResetError, OSError):
+                    pass
+            else:
+                self.send_response(404)
+                self.end_headers()
+
+    try:
+        srv = ThreadingHTTPServer(("0.0.0.0", UPDATE_PORT), UpdateHandler)
+        print(f"[Update] Serving APK updates on HTTP :{UPDATE_PORT}")
+        srv.serve_forever()
+    except Exception as e:
+        print(f"[Update] Failed to start update server: {e}")
+
 def main():
     ffmpeg_exe = find_ffmpeg()
     if not ffmpeg_exe:
@@ -773,6 +1016,7 @@ def main():
     print(f"  Input    : TCP :{INPUT_PORT}")
     print(f"  Audio    : TCP :{AUDIO_PORT}")
     print(f"  Mic      : TCP :{MIC_PORT}")
+    print(f"  Update   : HTTP :{UPDATE_PORT}")
     print(f"  Discover : UDP :{DISCOVERY_PORT}")
     print("  Connect from Samsung Tablet using IP:")
     for ip in ips:
@@ -785,6 +1029,7 @@ def main():
     threading.Thread(target=input_server, daemon=True).start()
     threading.Thread(target=audio_server, daemon=True).start()
     threading.Thread(target=mic_server, daemon=True).start()
+    threading.Thread(target=update_server, daemon=True).start()
     if KEEP_HOTSPOT_ON:
         threading.Thread(target=hotspot_watchdog, daemon=True).start()
     video_server(ffmpeg_exe, use_nvenc)
@@ -793,7 +1038,8 @@ if __name__ == "__main__":
     try:
         main()
     except KeyboardInterrupt:
-        restore_laptop_screen()
-        restore_audio_to_laptop()
+        restore_laptop_screen(force=True)
+        restore_audio_to_laptop(force=True)
+        restore_mic_to_laptop(force=True)
         print("\n[MirrorTouch] Stopped.")
         os._exit(0)

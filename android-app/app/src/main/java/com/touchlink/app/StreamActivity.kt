@@ -34,6 +34,7 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.PopupWindow
 import android.widget.TextView
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
@@ -69,6 +70,10 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
         private const val EVT_KEY_UP: Byte = 8
         private const val EVT_REL_MOVE: Byte = 9
         private const val EVT_KEY_COMBO: Byte = 10
+        private const val EVT_DOWN_HERE: Byte = 11
+        private const val EVT_UP_HERE: Byte = 12
+        private const val EVT_RIGHT_CLICK_HERE: Byte = 13
+        private const val REQ_MIC_PERMISSION = 201
 
         // Windows Virtual Key codes
         private const val VK_BACK = 0x08
@@ -79,6 +84,10 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
         private const val VK_MENU = 0x12 // Alt
         private const val VK_ESCAPE = 0x1B
         private const val VK_SPACE = 0x20
+        private const val VK_LEFT = 0x25
+        private const val VK_UP = 0x26
+        private const val VK_RIGHT = 0x27
+        private const val VK_DOWN = 0x28
         private const val VK_LWIN = 0x5B
         private const val VK_W = 0x57
         private const val VK_A = 0x41
@@ -99,7 +108,6 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
     private lateinit var btnEdgeHandle: TextView
     private lateinit var edgeMenu: View
     private lateinit var edgePopup: PopupWindow
-    private lateinit var btnMode: Button
     private lateinit var btnGameMode: Button
     private lateinit var btnKeyboard: Button
     private lateinit var btnClose: Button
@@ -128,9 +136,9 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
     private var streamW = 1920
     private var streamH = 1080
 
-    private var touchMode = true
+    // Unified Touch mode with full multi-touch gestures & double-tap drag selection box
     private var gameMode = false
-    @Volatile private var micEnabled = false
+    @Volatile private var micEnabled = true
     private var edgeExpanded = false
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -139,8 +147,7 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
         override fun run() {
             if (!running) return
             val fps = frameCounter.getAndSet(0)
-            val modeLabel = if (touchMode) "TOUCH" else "TRACKPAD"
-            tvHud.text = "$fps FPS • $modeLabel"
+            tvHud.text = "$fps FPS • TOUCH"
             mainHandler.postDelayed(this, 1000)
         }
     }
@@ -148,6 +155,10 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
     // Touch gesture state
     private var downX = 0f
     private var downY = 0f
+    private var lastMoveX = 0f
+    private var lastMoveY = 0f
+    private var relAccX = 0f
+    private var relAccY = 0f
     private var lastLookX = 0f
     private var lastLookY = 0f
     private var lastTapUpTime = 0L
@@ -157,6 +168,12 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
     private var isMoving = false
     private var longPressTriggered = false
     private var twoFingerActive = false
+    private var threeFingerActive = false
+    private var maxPointerCount = 0
+    private var threeFingerStartX = 0f
+    private var threeFingerStartY = 0f
+    private var threeFingerHandled = false
+    private var lastPinchDist = 0f
     private var lastScrollY = 0f
     private var lastScrollX = 0f
     private var accScrollY = 0f
@@ -164,8 +181,25 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
     private var lastScrollSentMs = 0L
 
     private val longPressRunnable = Runnable {
-        if (!gameMode && !twoFingerActive && !isMoving && !isDragHolding) {
+        if (!gameMode && !twoFingerActive && !threeFingerActive && !isMoving && !isDragHolding) {
+            longPressTriggered = false
+            isDragHolding = true
+            surfaceView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            val (nx, ny) = mapToNorm(downX, downY)
+            sendEvent(EVT_DOWN, nx, ny, 0, 0)
+        }
+    }
+
+    // Holding completely still in one spot for ~2 seconds fires Right Click
+    private val rightClickHoldRunnable = Runnable {
+        if (!gameMode && !twoFingerActive && !threeFingerActive && !isMoving) {
+            if (isDragHolding) {
+                val (nx, ny) = mapToNorm(downX, downY)
+                sendEvent(EVT_UP, nx, ny, 0, 0)
+                isDragHolding = false
+            }
             longPressTriggered = true
+            surfaceView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
             val (nx, ny) = mapToNorm(downX, downY)
             sendEvent(EVT_RIGHT_CLICK, nx, ny, 0, 0)
         }
@@ -203,7 +237,6 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
         }
 
         tvHud = edgeMenu.findViewById(R.id.tvHud)
-        btnMode = edgeMenu.findViewById(R.id.btnMode)
         btnGameMode = edgeMenu.findViewById(R.id.btnGameMode)
         btnKeyboard = edgeMenu.findViewById(R.id.btnKeyboard)
         btnClose = edgeMenu.findViewById(R.id.btnClose)
@@ -236,19 +269,34 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
         bindQuickCombo(R.id.btnKbCtrlZ, VK_CONTROL, VK_Z)
         bindQuickKey(R.id.btnKbTab, VK_TAB)
         bindQuickKey(R.id.btnKbEsc, VK_ESCAPE)
+        bindQuickKey(R.id.btnKbWin, VK_LWIN)
+        bindQuickKey(R.id.btnKbCtrl, VK_CONTROL)
+        bindQuickKey(R.id.btnKbAlt, VK_MENU)
+        bindQuickKey(R.id.btnKbF1, 0x70)
+        bindQuickKey(R.id.btnKbF2, 0x71)
+        bindQuickKey(R.id.btnKbF3, 0x72)
+        bindQuickKey(R.id.btnKbF4, 0x73)
+        bindQuickKey(R.id.btnKbF5, 0x74)
+        bindQuickKey(R.id.btnKbF6, 0x75)
+        bindQuickKey(R.id.btnKbF7, 0x76)
+        bindQuickKey(R.id.btnKbF8, 0x77)
+        bindQuickKey(R.id.btnKbF9, 0x78)
+        bindQuickKey(R.id.btnKbF10, 0x79)
+        bindQuickKey(R.id.btnKbF11, 0x7A)
+        bindQuickKey(R.id.btnKbF12, 0x7B)
+        bindQuickKey(R.id.btnKbEnter, VK_RETURN)
+        bindQuickKey(R.id.btnKbLeft, VK_LEFT)
+        bindQuickKey(R.id.btnKbUp, VK_UP)
+        bindQuickKey(R.id.btnKbDown, VK_DOWN)
+        bindQuickKey(R.id.btnKbRight, VK_RIGHT)
 
         btnEdgeHandle.setOnClickListener { v ->
             v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
             if (edgeExpanded) collapseEdgeMenu() else expandEdgeMenu()
         }
 
-        btnMode.setOnClickListener { v ->
-            v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-            touchMode = !touchMode
-            btnMode.text = if (touchMode) "Touch" else "Trackpad"
-            val modeLabel = if (touchMode) "TOUCH" else "TRACKPAD"
-            tvHud.text = "-- FPS • $modeLabel"
-            resetAutoHide()
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_MIC_PERMISSION)
         }
 
         btnGameMode.setOnClickListener { v ->
@@ -269,9 +317,21 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
             openSoftKeyboard()
         }
 
+        edgeMenu.findViewById<Button>(R.id.btnGuide).setOnClickListener { v ->
+            v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            collapseEdgeMenu()
+            showUserGuideDialog()
+        }
+
         btnClose.setOnClickListener { v ->
             v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
             finish()
+        }
+
+        edgeMenu.findViewById<Button>(R.id.btnWin).setOnClickListener { v ->
+            v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            sendEvent(EVT_KEY, VK_LWIN, 0, 0, 0)
+            resetAutoHide()
         }
 
         // Only Esc added to the original compact side panel
@@ -413,6 +473,42 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
         imm.hideSoftInputFromWindow(etHiddenKey.windowToken, 0)
     }
 
+    private fun showUserGuideDialog() {
+        val guideText = """
+TOUCH & MOUSE
+• 1-finger tap  →  Left Click
+• 1-finger hold (~0.4s) + slide  →  Drag / Blue Selection Box
+• Double-tap hold + slide  →  Drag / Selection Box
+• 1-finger hold still (~2s)  →  Right Click
+• 2-finger tap  →  Right Click
+
+SCROLL & ZOOM
+• 1-finger or 2-finger slide  →  Scroll (up/down/left/right)
+• 2-finger pinch in / out  →  Zoom (Ctrl + Scroll)
+
+MULTI-TOUCH WINDOWS GESTURES
+• 3-finger swipe UP or tap  →  Task View (Win + Tab)
+• 3-finger swipe DOWN  →  Show Desktop (Win + D)
+• 3-finger swipe LEFT / RIGHT  →  Switch Apps (Alt + Tab)
+
+SIDE PANEL & KEYBOARD BAR
+• ⊞ Win, Esc, ↵ Enter, Ctrl, Alt, Tab, F1–F12
+• Arrow Keys: ←  ↑  ↓  →
+• Quick Combos: Ctrl+C, Ctrl+V, Ctrl+A, Ctrl+Z
+• Game Pad: WASD + Q/E/R/F + ATK/USE + SHFT/JMP
+
+AUDIO & MIC
+• Automatically routes PC Audio & Tablet Mic while connected.
+• Server restores laptop Speaker & Mic on disconnect.
+        """.trimIndent()
+
+        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle("MirrorTouch — Quick Guide")
+            .setMessage(guideText)
+            .setPositiveButton("Got it", null)
+            .show()
+    }
+
     private fun expandEdgeMenu() {
         edgeExpanded = true
         btnEdgeHandle.text = "›"
@@ -486,6 +582,7 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
     private fun stopAll() {
         running = false
         mainHandler.removeCallbacks(longPressRunnable)
+        mainHandler.removeCallbacks(rightClickHoldRunnable)
         mainHandler.removeCallbacks(autoHideEdgeRunnable)
         mainHandler.removeCallbacks(fpsRunnable)
         try { if (edgePopup.isShowing) edgePopup.dismiss() } catch (_: Exception) {}
@@ -555,48 +652,96 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
             MotionEvent.ACTION_DOWN -> {
                 if (keyboardBar.visibility == View.VISIBLE) hideSoftKeyboard()
                 twoFingerActive = false
+                threeFingerActive = false
+                threeFingerHandled = false
+                maxPointerCount = 1
+                lastPinchDist = 0f
                 longPressTriggered = false
                 isMoving = false
                 isDragHolding = false
                 downX = ev.x
                 downY = ev.y
+                lastMoveX = ev.x
+                lastMoveY = ev.y
+                relAccX = 0f
+                relAccY = 0f
                 lastScrollY = ev.y
                 lastScrollX = ev.x
                 accScrollY = 0f
                 accScrollX = 0f
 
                 val now = System.currentTimeMillis()
-                val nearLast = abs(ev.x - lastTapX) < 42f && abs(ev.y - lastTapY) < 42f
-                if (now - lastTapUpTime < 340L && nearLast) {
+                val nearLast = abs(ev.x - lastTapX) < 90f && abs(ev.y - lastTapY) < 90f
+                if (now - lastTapUpTime < 400L && nearLast) {
                     isDragHolding = true
                     val (nx, ny) = mapToNorm(lastTapX, lastTapY)
                     sendEvent(EVT_DOWN, nx, ny, 0, 0)
                 } else {
-                    if (!touchMode) {
-                        val (nx, ny) = mapToNorm(ev.x, ev.y)
-                        sendEvent(EVT_MOVE, nx, ny, 0, 0)
-                    }
-                    mainHandler.postDelayed(longPressRunnable, 480)
+                    mainHandler.postDelayed(longPressRunnable, 380)
+                    mainHandler.postDelayed(rightClickHoldRunnable, 2000)
                 }
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
                 mainHandler.removeCallbacks(longPressRunnable)
+        mainHandler.removeCallbacks(rightClickHoldRunnable)
                 if (isDragHolding) {
                     val (nx, ny) = mapToNorm(ev.x, ev.y)
                     sendEvent(EVT_UP, nx, ny, 0, 0)
                     isDragHolding = false
                 }
-                if (ev.pointerCount == 2) {
+                if (ev.pointerCount > maxPointerCount) maxPointerCount = ev.pointerCount
+                if (ev.pointerCount == 2 && !threeFingerActive) {
                     twoFingerActive = true
                     lastScrollY = (ev.getY(0) + ev.getY(1)) / 2f
                     lastScrollX = (ev.getX(0) + ev.getX(1)) / 2f
+                    val pdx = ev.getX(0) - ev.getX(1)
+                    val pdy = ev.getY(0) - ev.getY(1)
+                    lastPinchDist = kotlin.math.sqrt(pdx * pdx + pdy * pdy)
+                } else if (ev.pointerCount >= 3) {
+                    twoFingerActive = false
+                    threeFingerActive = true
+                    threeFingerHandled = false
+                    threeFingerStartX = (ev.getX(0) + ev.getX(1) + ev.getX(2)) / 3f
+                    threeFingerStartY = (ev.getY(0) + ev.getY(1) + ev.getY(2)) / 3f
                 }
             }
             MotionEvent.ACTION_MOVE -> {
                 if (longPressTriggered) return
                 if (isDragHolding) {
+                    if (abs(ev.x - downX) > 26f || abs(ev.y - downY) > 26f) {
+                        isMoving = true
+                        mainHandler.removeCallbacks(rightClickHoldRunnable)
+                    }
                     val (nx, ny) = mapToNorm(ev.x, ev.y)
                     sendEvent(EVT_MOVE, nx, ny, 0, 0)
+                    return
+                }
+                if (threeFingerActive && ev.pointerCount >= 3) {
+                    if (!threeFingerHandled) {
+                        val avgX = (ev.getX(0) + ev.getX(1) + ev.getX(2)) / 3f
+                        val avgY = (ev.getY(0) + ev.getY(1) + ev.getY(2)) / 3f
+                        val dx3 = avgX - threeFingerStartX
+                        val dy3 = avgY - threeFingerStartY
+                        val threshold = 70f
+                        if (abs(dy3) > threshold && abs(dy3) > abs(dx3)) {
+                            threeFingerHandled = true
+                            if (dy3 < 0) {
+                                // 3-finger swipe UP -> Windows Task View (Win+Tab)
+                                sendEvent(EVT_KEY_COMBO, VK_LWIN, VK_TAB, 0, 0)
+                            } else {
+                                // 3-finger swipe DOWN -> Show Desktop (Win+D)
+                                sendEvent(EVT_KEY_COMBO, VK_LWIN, VK_D, 0, 0)
+                            }
+                        } else if (abs(dx3) > threshold && abs(dx3) > abs(dy3)) {
+                            threeFingerHandled = true
+                            // 3-finger swipe LEFT/RIGHT -> Switch Apps (Alt+Tab)
+                            sendEvent(EVT_KEY_COMBO, VK_MENU, VK_TAB, 0, 0)
+                        }
+                    }
+                    return
+                }
+                if (maxPointerCount >= 2 && ev.pointerCount == 1) {
+                    // Ignore trailing single finger lift after a multi-touch gesture
                     return
                 }
                 val curY = if (twoFingerActive && ev.pointerCount >= 2) (ev.getY(0) + ev.getY(1)) / 2f else ev.y
@@ -604,50 +749,71 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
                 val dyTotal = abs(curY - downY)
                 val dxTotal = abs(curX - downX)
 
-                if (!isMoving && (dyTotal > 16f || dxTotal > 16f)) {
+                val moveSlop = 28f
+                if (!isMoving && (dyTotal > moveSlop || dxTotal > moveSlop)) {
                     mainHandler.removeCallbacks(longPressRunnable)
+        mainHandler.removeCallbacks(rightClickHoldRunnable)
                     isMoving = true
-                    if (touchMode || twoFingerActive) {
+                    if (!twoFingerActive) {
                         val (nx, ny) = mapToNorm(downX, downY)
                         sendEvent(EVT_MOVE, nx, ny, 0, 0)
                     }
                 }
 
                 if (isMoving) {
-                    if (touchMode || twoFingerActive) {
-                        accScrollY += (curY - lastScrollY)
-                        accScrollX += (lastScrollX - curX)
-                        lastScrollY = curY
-                        lastScrollX = curX
-
-                        val now = System.currentTimeMillis()
-                        if (now - lastScrollSentMs >= 16 && (abs(accScrollY) >= 4f || abs(accScrollX) >= 4f)) {
-                            val wheelY = (accScrollY * 2.4f).toInt().coerceIn(-360, 360)
-                            val wheelX = (accScrollX * 2.4f).toInt().coerceIn(-360, 360)
-                            sendEvent(EVT_SCROLL, 0, 0, wheelX, wheelY)
-                            accScrollY = 0f
-                            accScrollX = 0f
-                            lastScrollSentMs = now
+                    if (twoFingerActive && ev.pointerCount >= 2) {
+                        val pdx = ev.getX(0) - ev.getX(1)
+                        val pdy = ev.getY(0) - ev.getY(1)
+                        val pinchDist = kotlin.math.sqrt(pdx * pdx + pdy * pdy)
+                        val pinchDelta = pinchDist - lastPinchDist
+                        if (lastPinchDist > 0f && abs(pinchDelta) > 28f) {
+                            // 2-finger pinch zoom (Ctrl + Wheel)
+                            val zoomDir = if (pinchDelta > 0f) 120 else -120
+                            sendEvent(EVT_KEY_DOWN, VK_CONTROL, 0, 0, 0)
+                            sendEvent(EVT_SCROLL, 0, 0, 0, zoomDir)
+                            sendEvent(EVT_KEY_UP, VK_CONTROL, 0, 0, 0)
+                            lastPinchDist = pinchDist
+                            return
                         }
-                    } else {
-                        val (nx, ny) = mapToNorm(ev.x, ev.y)
-                        sendEvent(EVT_MOVE, nx, ny, 0, 0)
+                    }
+                    // Unified Touch scroll (1-finger or 2-finger swipe)
+                    accScrollY += (curY - lastScrollY)
+                    accScrollX += (lastScrollX - curX)
+                    lastScrollY = curY
+                    lastScrollX = curX
+
+                    val now = System.currentTimeMillis()
+                    if (now - lastScrollSentMs >= 16 && (abs(accScrollY) >= 4f || abs(accScrollX) >= 4f)) {
+                        val wheelY = (accScrollY * 2.4f).toInt().coerceIn(-360, 360)
+                        val wheelX = (accScrollX * 2.4f).toInt().coerceIn(-360, 360)
+                        sendEvent(EVT_SCROLL, 0, 0, wheelX, wheelY)
+                        accScrollY = 0f
+                        accScrollX = 0f
+                        lastScrollSentMs = now
                     }
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 mainHandler.removeCallbacks(longPressRunnable)
+        mainHandler.removeCallbacks(rightClickHoldRunnable)
                 if (isDragHolding) {
                     val (nx, ny) = mapToNorm(ev.x, ev.y)
                     sendEvent(EVT_UP, nx, ny, 0, 0)
                     isDragHolding = false
                     lastTapUpTime = 0L
                 } else if (!longPressTriggered && !isMoving) {
-                    val (nx, ny) = mapToNorm(ev.x, ev.y)
-                    if (twoFingerActive) {
+                    if (maxPointerCount >= 3) {
+                        if (!threeFingerHandled) {
+                            sendEvent(EVT_KEY_COMBO, VK_LWIN, VK_TAB, 0, 0)
+                        }
+                        lastTapUpTime = 0L
+                    } else if (maxPointerCount == 2) {
+                        val (nx, ny) = mapToNorm(downX, downY)
                         sendEvent(EVT_RIGHT_CLICK, nx, ny, 0, 0)
                         lastTapUpTime = 0L
                     } else {
+                        // Combo & Touch: instant click RIGHT where you tapped!
+                        val (nx, ny) = mapToNorm(downX, downY)
                         sendEvent(EVT_DOWN, nx, ny, 0, 0)
                         sendEvent(EVT_UP, nx, ny, 0, 0)
                         lastTapUpTime = System.currentTimeMillis()
@@ -659,9 +825,22 @@ class StreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
                 }
                 isMoving = false
                 twoFingerActive = false
+                threeFingerActive = false
+                threeFingerHandled = false
+                maxPointerCount = 0
+                lastPinchDist = 0f
                 accScrollY = 0f
                 accScrollX = 0f
+                relAccX = 0f
+                relAccY = 0f
             }
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_MIC_PERMISSION && grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+            micEnabled = true
         }
     }
 

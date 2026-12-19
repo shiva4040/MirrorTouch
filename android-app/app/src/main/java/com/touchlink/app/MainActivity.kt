@@ -4,17 +4,25 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.widget.Button
 import android.widget.EditText
 import android.widget.TextView
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
 import java.net.DatagramPacket
 import java.net.DatagramSocket
+import java.net.HttpURLConnection
 import java.net.InetAddress
 import java.net.SocketTimeoutException
+import java.net.URL
 import kotlin.concurrent.thread
 
 class MainActivity : AppCompatActivity() {
@@ -77,6 +85,103 @@ class MainActivity : AppCompatActivity() {
             view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
             discoverLaptop()
         }
+
+        // Automatically check for a newer APK from the laptop server on launch
+        checkForUpdate(savedIp)
+    }
+
+    private fun currentVersionCode(): Long {
+        val info = packageManager.getPackageInfo(packageName, 0)
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode else @Suppress("DEPRECATION") info.versionCode.toLong()
+    }
+
+    private fun checkForUpdate(host: String) {
+        if (host.isBlank()) return
+        thread(name = "MirrorTouch-UpdateCheck") {
+            try {
+                val conn = URL("http://$host:9994/version").openConnection() as HttpURLConnection
+                conn.connectTimeout = 2000
+                conn.readTimeout = 2000
+                if (conn.responseCode != 200) {
+                    conn.disconnect()
+                    return@thread
+                }
+                val body = conn.inputStream.bufferedReader().readText()
+                conn.disconnect()
+                val json = JSONObject(body)
+                val serverCode = json.optLong("versionCode", 0L)
+                val serverName = json.optString("versionName", serverCode.toString())
+                val sizeBytes = json.optLong("size", 0L)
+                val localCode = currentVersionCode()
+
+                if (serverCode > localCode) {
+                    val mb = String.format("%.1f", sizeBytes / (1024.0 * 1024.0))
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                            .setTitle("New Update Available (v$serverName)")
+                            .setMessage("A newer MirrorTouch version is ready on your laptop ($mb MB).\n\nDownload and install now?")
+                            .setPositiveButton("Download & Install") { _, _ ->
+                                downloadAndInstallUpdate(host, serverName)
+                            }
+                            .setNegativeButton("Later", null)
+                            .show()
+                    }
+                }
+            } catch (_: Exception) {
+                // Server might not be running yet — stay silent
+            }
+        }
+    }
+
+    private fun downloadAndInstallUpdate(host: String, versionName: String) {
+        tvStatus.text = "Downloading update v$versionName..."
+        thread(name = "MirrorTouch-UpdateDownload") {
+            try {
+                val conn = URL("http://$host:9994/MirrorTouch.apk").openConnection() as HttpURLConnection
+                conn.connectTimeout = 5000
+                conn.readTimeout = 30000
+                if (conn.responseCode != 200) {
+                    conn.disconnect()
+                    runOnUiThread { tvStatus.text = "Update download failed (HTTP ${conn.responseCode})." }
+                    return@thread
+                }
+                val total = conn.contentLengthLong.coerceAtLeast(1L)
+                val outFile = File(cacheDir, "MirrorTouch-update.apk")
+                if (outFile.exists()) outFile.delete()
+                conn.inputStream.use { input ->
+                    FileOutputStream(outFile).use { output ->
+                        val buf = ByteArray(16384)
+                        var copied = 0L
+                        var lastPct = -1
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n <= 0) break
+                            output.write(buf, 0, n)
+                            copied += n
+                            val pct = ((copied * 100) / total).toInt().coerceIn(0, 100)
+                            if (pct != lastPct && (pct % 10 == 0 || pct == 100)) {
+                                lastPct = pct
+                                runOnUiThread { tvStatus.text = "Downloading v$versionName... $pct%" }
+                            }
+                        }
+                    }
+                }
+                conn.disconnect()
+
+                runOnUiThread {
+                    tvStatus.text = "Opening installer for v$versionName..."
+                    val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", outFile)
+                    val intent = Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(uri, "application/vnd.android.package-archive")
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    startActivity(intent)
+                }
+            } catch (e: Exception) {
+                runOnUiThread { tvStatus.text = "Update error: ${e.message}" }
+            }
+        }
     }
 
     private fun discoverLaptop() {
@@ -123,6 +228,7 @@ class MainActivity : AppCompatActivity() {
                 if (foundIp != null) {
                     etIp.setText(foundIp)
                     tvStatus.text = "Found: $foundName ($foundIp)"
+                    checkForUpdate(foundIp!!)
                 } else {
                     tvStatus.text = "Not found. Make sure server is running and type IP manually."
                 }
