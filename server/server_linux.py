@@ -1146,6 +1146,7 @@ def handle_audio_client(conn, addr):
         proc = subprocess.Popen(
             [
                 parecord,
+                "--raw",
                 "--device", monitor,
                 "--format=s16le",
                 f"--rate={rate}",
@@ -1207,6 +1208,7 @@ def handle_mic_client(conn, addr):
         proc = subprocess.Popen(
             [
                 pacat,
+                "--raw",
                 "--playback",
                 "--format=s16le",
                 f"--rate={rate}",
