@@ -24,6 +24,7 @@
       <a href="#about" class="haptic">About</a>
       <a href="#controls" class="haptic">Controls</a>
       <a href="#system" class="haptic">Architecture</a>
+      <a href="#setup" class="haptic">Guide</a>
       <a href="#faq" class="haptic">FAQ</a>
       <a href="https://github.com/shiva4040/MirrorTouch" target="_blank" rel="noopener" class="haptic">GitHub ↗</a>
     </nav>
@@ -219,8 +220,16 @@
             <p>Yes — connect both devices with a private WireGuard mesh like Tailscale, then enter your laptop's Tailscale IP inside the MirrorTouch app.</p>
           </details>
           <details>
-            <summary>How do I stop the Windows server?</summary>
-            <p>Press <code>Ctrl+C</code> inside the server terminal window or simply close the window.</p>
+            <summary>Can I use MirrorTouch on Linux (X11 &amp; Wayland)?</summary>
+            <p>Yes. Run <code>./server/install_deps_linux.sh</code>, verify with <code>python3 server/server_linux.py --check</code>, and launch with <code>./server/start_server.sh</code>. On GNOME/KDE Wayland it automatically uses the native PipeWire desktop portal — approve the <em>Share Screen</em> prompt on first connection.</p>
+          </details>
+          <details>
+            <summary>Phone unable to connect or stuck on "Connecting"?</summary>
+            <p>Check that both devices are on the same Wi-Fi/hotspot (not mobile data or guest Wi-Fi), enter the exact IP shown by the server instead of <code>192.168.137.1</code>, and allow TCP <code>9994–9999</code> and UDP <code>9997</code> through your firewall. Test reachability by opening <code>http://&lt;LAPTOP_IP&gt;:9994/version</code> in your phone's browser.</p>
+          </details>
+          <details>
+            <summary>How do I stop the server?</summary>
+            <p>On Windows, press <code>Ctrl+C</code> inside the server terminal window or close it. On Linux, press <code>Ctrl+C</code> or run <code>./server/stop_server.sh</code>.</p>
           </details>
           <details>
             <summary>Is the mouse cursor visible on the tablet?</summary>
@@ -230,18 +239,35 @@
       </div>
     </section>
 
-    <!-- Quick Start -->
+    <!-- Quick Start & Connection Guide -->
     <section id="setup" class="section reveal">
       <div class="section-grid">
         <div>
-          <p class="eyebrow">Quick Start</p>
-          <h2>Three steps.<br />No account required.</h2>
+          <p class="eyebrow">Setup Guide</p>
+          <h2>Windows, Linux &amp; Android.<br />No account required.</h2>
         </div>
-        <ol class="setup-list">
-          <li><strong>Hotspot.</strong> Turn on Windows 5 GHz Mobile Hotspot and connect your Android tablet.</li>
-          <li><strong>Host.</strong> Run <code>server/start_server.bat</code> on Windows. Press <code>Ctrl+C</code> anytime to stop.</li>
-          <li><strong>Connect.</strong> Open MirrorTouch, tap <em>Auto-Find</em>, and launch fullscreen.</li>
-        </ol>
+        <p class="section-copy">
+          Start the server on your laptop, make sure your phone is on the same Wi-Fi or hotspot,
+          and connect using the IP printed by the server.
+        </p>
+      </div>
+
+      <div class="cards-3">
+        <article class="mini-card">
+          <span class="mini-kicker">Windows</span>
+          <h3>One-Click Launch</h3>
+          <p>Turn on 5 GHz Mobile Hotspot, run <code>server/start_server.bat</code>, and allow Python on Private networks if Firewall prompts. Press <code>Ctrl+C</code> to stop.</p>
+        </article>
+        <article class="mini-card">
+          <span class="mini-kicker">Linux (X11 &amp; Wayland)</span>
+          <h3>Shell Scripts</h3>
+          <p>Run <code>./server/install_deps_linux.sh</code>, check with <code>python3 server/server_linux.py --check</code>, then start with <code>./server/start_server.sh</code> (or <code>--background</code>). On Wayland, approve the <em>Share Screen</em> prompt on first connect.</p>
+        </article>
+        <article class="mini-card">
+          <span class="mini-kicker">Android Phone / Tablet</span>
+          <h3>Connect &amp; Troubleshoot</h3>
+          <p>Open MirrorTouch, tap <em>Auto-Find</em> or type your laptop's IP manually (not always <code>192.168.137.1</code>). Open <code>http://&lt;IP&gt;:9994/version</code> in your phone browser to verify the firewall allows ports <code>9994–9999</code>.</p>
+        </article>
       </div>
 
       <div class="cmd-bar">
