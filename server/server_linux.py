@@ -443,10 +443,11 @@ class WaylandPortalSession:
                 "types": GLib.Variant("u", 1),        # MONITOR
                 "multiple": GLib.Variant("b", False),
                 "cursor_mode": GLib.Variant("u", 1),  # Hidden (matches draw_mouse=0)
-                "persist_mode": GLib.Variant("u", 2), # Persist permission when supported
             }
-            if restore_token and not use_rd:
-                opts["restore_token"] = GLib.Variant("s", restore_token)
+            if not use_rd:
+                opts["persist_mode"] = GLib.Variant("u", 2)  # Only allowed for ScreenCast-only sessions
+                if restore_token:
+                    opts["restore_token"] = GLib.Variant("s", restore_token)
             return GLib.Variant("(oa{sv})", (self.session_handle, opts))
 
         code, _ = self._portal_call(self.SC_IFACE, "SelectSources", build_select_sources)
