@@ -16,3 +16,8 @@ android-app/.idea/
 .DS_Store
 Thumbs.db
 .vscode/
+
+# Linux server runtime files
+server/.server.pid
+server/server.log
+server/.wayland_token
