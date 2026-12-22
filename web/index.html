@@ -33,18 +33,21 @@
     <!-- Compact Hero with interactive 3D hardware rig -->
     <section class="hero">
       <div class="hero-copy reveal">
-        <p class="eyebrow">Built by Shiva · Direct 5 GHz · Offline Ready</p>
+        <p class="eyebrow">Built by Shiva · v2.0 · Direct 5 GHz · Offline Ready</p>
         <h1>Connects like a <em>physical</em> cable, completely wireless.</h1>
         <p class="lead">
-          Hardware-encoded 1080p60 video, live WASAPI speaker audio, native touch and trackpad modes,
-          and tablet keyboard typing over your laptop's own hotspot.
+          Auto-detected NVENC / QuickSync / AMF / fast CPU encoding, dual-cable speaker audio &amp; tablet mic,
+          unified multi-touch with 380ms drag lock &amp; 2s right click, plus in-app Wi-Fi auto-updates.
         </p>
         <div class="actions">
           <a href="https://github.com/shiva4040/MirrorTouch/raw/main/MirrorTouch.apk" class="btn-solid haptic" download>
-            Download APK
+            Download APK (Android)
           </a>
-          <a href="#about" class="btn-link haptic">
-            About MirrorTouch ↓
+          <a href="https://github.com/shiva4040/MirrorTouch/raw/main/MirrorTouch_Server_Setup.zip" class="btn-solid haptic" style="background:#1e293b;" download>
+            Download Windows ZIP
+          </a>
+          <a href="#setup" class="btn-link haptic">
+            Quick Setup Guide ↓
           </a>
         </div>
       </div>
@@ -148,19 +151,19 @@
 
       <div class="cards-3">
         <article class="mini-card">
-          <span class="mini-kicker">Mode 01</span>
-          <h3>Direct Touch</h3>
-          <p>Single tap clicks at the exact spot, double tap opens files, one-finger swipe scrolls smoothly, and long-press opens the right-click menu.</p>
+          <span class="mini-kicker">Gesture 01</span>
+          <h3>Unified Touch &amp; Mouse</h3>
+          <p>Single tap = left click. Hold <strong>380ms + slide</strong> = left drag / blue selection box. Double-tap hold = drag. Hold still <strong>2s</strong> or <strong>2-finger tap</strong> = right click.</p>
         </article>
         <article class="mini-card">
-          <span class="mini-kicker">Mode 02</span>
-          <h3>Trackpad Cursor</h3>
-          <p>Glide freely across the tablet surface to position the cursor without accidental clicks, tap to click, and swipe with two fingers to scroll.</p>
+          <span class="mini-kicker">Gesture 02</span>
+          <h3>Multi-Touch Windows</h3>
+          <p>1- or 2-finger slide scrolls smoothly. 2-finger pinch zooms (<code>Ctrl+Scroll</code>). 3-finger swipe up/tap = Task View, down = Desktop, left/right = <code>Alt+Tab</code>.</p>
         </article>
         <article class="mini-card">
-          <span class="mini-kicker">Mode 03</span>
-          <h3>Live Keyboard Bar</h3>
-          <p>Opens your tablet soft keyboard with a floating preview box above it. Everything you type mirrors straight into the focused Windows field.</p>
+          <span class="mini-kicker">Gesture 03</span>
+          <h3>Keyboard Bar &amp; Side Panel</h3>
+          <p>Side panel has <strong>⊞ Win</strong>, <strong>Guide</strong>, <strong>Game Pad</strong>, <strong>Keyboard</strong>, and <strong>Esc</strong>. Keyboard strip includes <code>Ctrl+C/V/A/Z</code>, <code>Tab</code>, <code>Esc</code>, <code>Enter</code>, <code>Ctrl</code>, <code>Alt</code>, <code>F1–F12</code>, and Arrow keys <code>← ↑ ↓ →</code>.</p>
         </article>
       </div>
     </section>
@@ -182,17 +185,27 @@
         <div class="lane-row">
           <span class="lane-port">:9998</span>
           <span class="lane-name">Video Stream</span>
-          <span class="lane-desc">RTX NVENC H.264 (6M CBR, GOP 30) → Android <code>MediaCodec</code></span>
+          <span class="lane-desc">Auto-best encoder: NVIDIA NVENC → Intel QuickSync → AMD AMF → Fast Multi-Thread CPU <code>libx264</code></span>
         </div>
         <div class="lane-row">
           <span class="lane-port">:9999</span>
           <span class="lane-name">Touch &amp; Keyboard</span>
-          <span class="lane-desc">Tap, swipe scroll, long-press right-click, Trackpad &amp; Unicode typing</span>
+          <span class="lane-desc">Universal Win32 <code>SendInput</code> drag lock, 2s right-click, multi-touch &amp; full keys</span>
         </div>
         <div class="lane-row">
           <span class="lane-port">:9996</span>
           <span class="lane-name">System Audio</span>
-          <span class="lane-desc">Windows WASAPI Loopback → Android low-latency <code>AudioTrack</code></span>
+          <span class="lane-desc"><code>Virtual Speakers [Loopback]</code> → Tablet speaker (isolated, zero echo)</span>
+        </div>
+        <div class="lane-row">
+          <span class="lane-port">:9995</span>
+          <span class="lane-name">Tablet Mic</span>
+          <span class="lane-desc">Tablet mic → <code>Hi-Fi Cable Input/Output</code> (isolated, auto-switched)</span>
+        </div>
+        <div class="lane-row">
+          <span class="lane-port">:9994</span>
+          <span class="lane-name">In-App Updates</span>
+          <span class="lane-desc">Automatic Wi-Fi update popup &amp; 1-tap APK install over Hotspot</span>
         </div>
         <div class="lane-row">
           <span class="lane-port">:9997</span>
@@ -238,9 +251,9 @@
           <h2>Three steps.<br />No account required.</h2>
         </div>
         <ol class="setup-list">
-          <li><strong>Hotspot.</strong> Turn on Windows 5 GHz Mobile Hotspot and connect your Android tablet.</li>
-          <li><strong>Host.</strong> Run <code>server/start_server.bat</code> on Windows. Press <code>Ctrl+C</code> anytime to stop.</li>
-          <li><strong>Connect.</strong> Open MirrorTouch, tap <em>Auto-Find</em>, and launch fullscreen.</li>
+          <li><strong>PC Setup (1 Click).</strong> Download &amp; extract <code>MirrorTouch_Server_Setup.zip</code>, then double-click <code>Install_MirrorTouch.bat</code> — it auto-installs Python, <code>pyaudiowpatch</code>, FFmpeg, firewall rules, fixes Windows Mobile Hotspot, and registers silent Admin auto-start.</li>
+          <li><strong>Phone / Tablet.</strong> Install <code>MirrorTouch.apk</code> on your Android phone or tablet and connect to the laptop's hotspot.</li>
+          <li><strong>Connect &amp; Auto-Update.</strong> Tap <em>Auto-Find</em> and launch fullscreen. Future APK updates pop up right inside the app over Wi-Fi!</li>
         </ol>
       </div>
 

@@ -37,6 +37,12 @@ jobs:
       - name: Rename APK
         run: cp app/build/outputs/apk/debug/app-debug.apk ../MirrorTouch.apk
 
+      - name: Package Windows Server ZIP
+        working-directory: .
+        run: |
+          zip -r MirrorTouch_Server_Setup.zip Install_MirrorTouch.bat MirrorTouch.apk server/ \
+            -x "server/__pycache__/*" "*.pyc"
+
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
@@ -49,9 +55,12 @@ jobs:
           tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'latest' }}
           name: MirrorTouch Latest Build
           body: |
-            Automated build of **MirrorTouch.apk** (Native Kotlin + MediaCodec H.264).
-            Download `MirrorTouch.apk` below and install it on your Samsung Android tablet.
-          files: MirrorTouch.apk
+            Automated build of **MirrorTouch.apk** and **MirrorTouch_Server_Setup.zip** (one-click Windows setup + auto-start + hotspot fix).
+            - Android: download `MirrorTouch.apk`
+            - Windows PC: extract `MirrorTouch_Server_Setup.zip` and double-click `Install_MirrorTouch.bat`
+          files: |
+            MirrorTouch.apk
+            MirrorTouch_Server_Setup.zip
           prerelease: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

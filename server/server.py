@@ -235,7 +235,7 @@ def find_ffmpeg():
             return matches[0]
     return None
 
-def build_ffmpeg_cmd(ffmpeg_exe, width, height, use_nvenc=True, use_ddagrab=False):
+def build_ffmpeg_cmd(ffmpeg_exe, width, height, encoder="nvenc", use_ddagrab=False):
     # Ensure even dimensions for H.264 yuv420p
     w = width - (width % 2)
     h = height - (height % 2)
@@ -254,7 +254,7 @@ def build_ffmpeg_cmd(ffmpeg_exe, width, height, use_nvenc=True, use_ddagrab=Fals
             "-vf", f"hwdownload,format=bgra,scale={w}:{h}",
         ]
     else:
-        # GDI grab fallback (compatible with all hybrid Optimus laptops)
+        # GDI grab fallback (compatible with all laptops, including no-GPU PCs)
         input_args = [
             ffmpeg_exe,
             "-hide_banner",
@@ -274,7 +274,7 @@ def build_ffmpeg_cmd(ffmpeg_exe, width, height, use_nvenc=True, use_ddagrab=Fals
 
     base = input_args
 
-    if use_nvenc:
+    if encoder == "nvenc":
         enc = [
             "-c:v", "h264_nvenc",
             "-preset", "p1",
@@ -298,7 +298,37 @@ def build_ffmpeg_cmd(ffmpeg_exe, width, height, use_nvenc=True, use_ddagrab=Fals
             "-forced-idr", "1",
             "-aud", "1",
         ]
+    elif encoder == "qsv":
+        # Intel QuickSync hardware encoder (fast on Intel iGPU laptops with no NVIDIA)
+        enc = [
+            "-c:v", "h264_qsv",
+            "-preset", "veryfast",
+            "-look_ahead", "0",
+            "-async_depth", "1",
+            "-profile:v", "main",
+            "-pix_fmt", "nv12",
+            "-b:v", "8M",
+            "-maxrate", "10M",
+            "-bufsize", "2M",
+            "-g", "60",
+            "-bf", "0",
+        ]
+    elif encoder == "amf":
+        # AMD AMF hardware encoder (fast on AMD Radeon / Ryzen iGPU laptops)
+        enc = [
+            "-c:v", "h264_amf",
+            "-usage", "ultralowlatency",
+            "-quality", "speed",
+            "-rc", "vbr_latency",
+            "-b:v", "8M",
+            "-maxrate", "10M",
+            "-bufsize", "2M",
+            "-g", "60",
+            "-bf", "0",
+            "-pix_fmt", "yuv420p",
+        ]
     else:
+        # Ultra-fast zero-latency multithreaded CPU libx264 (no GPU required)
         enc = [
             "-c:v", "libx264",
             "-preset", "ultrafast",
@@ -309,21 +339,22 @@ def build_ffmpeg_cmd(ffmpeg_exe, width, height, use_nvenc=True, use_ddagrab=Fals
             "-color_primaries", "bt709",
             "-color_trc", "bt709",
             "-color_range", "tv",
-            "-crf", "20",
+            "-threads", "0",
+            "-crf", "22",
             "-maxrate", "10M",
             "-bufsize", "2M",
             "-g", "60",
             "-bf", "0",
-            "-x264-params", "repeat-headers=1:scenecut=0",
+            "-x264-params", "repeat-headers=1:scenecut=0:sync-lookahead=0:rc-lookahead=0:sliced-threads=1:slices=4",
         ]
 
     return base + enc + ["-f", "h264", "pipe:1"]
 
-def test_nvenc(ffmpeg_exe):
+def _test_encoder(ffmpeg_exe, codec_name):
     try:
         res = subprocess.run(
             [ffmpeg_exe, "-hide_banner", "-f", "lavfi", "-i", "color=c=black:s=256x256:d=0.1",
-             "-c:v", "h264_nvenc", "-f", "null", "-"],
+             "-c:v", codec_name, "-f", "null", "-"],
             capture_output=True,
             timeout=5,
             creationflags=_NO_WINDOW,
@@ -331,6 +362,15 @@ def test_nvenc(ffmpeg_exe):
         return res.returncode == 0
     except Exception:
         return False
+
+def detect_best_encoder(ffmpeg_exe):
+    if _test_encoder(ffmpeg_exe, "h264_nvenc"):
+        return "nvenc"
+    if _test_encoder(ffmpeg_exe, "h264_qsv"):
+        return "qsv"
+    if _test_encoder(ffmpeg_exe, "h264_amf"):
+        return "amf"
+    return "x264"
 
 # ---------------------------------------------------------------------------
 # Networking: Local IPs & Discovery
@@ -454,7 +494,7 @@ def test_ddagrab(ffmpeg_exe):
     except Exception:
         return False
 
-def handle_video_client(conn, addr, ffmpeg_exe, use_nvenc):
+def handle_video_client(conn, addr, ffmpeg_exe, encoder):
     print(f"[Video] Client connected: {addr[0]}:{addr[1]}")
     conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
     conn.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
@@ -476,8 +516,14 @@ def handle_video_client(conn, addr, ffmpeg_exe, use_nvenc):
         return
 
     use_ddagrab = test_ddagrab(ffmpeg_exe)
-    cmd = build_ffmpeg_cmd(ffmpeg_exe, w, h, use_nvenc=use_nvenc, use_ddagrab=use_ddagrab)
-    enc_label = "NVIDIA NVENC" if use_nvenc else "CPU libx264"
+    cmd = build_ffmpeg_cmd(ffmpeg_exe, w, h, encoder=encoder, use_ddagrab=use_ddagrab)
+    enc_labels = {
+        "nvenc": "NVIDIA NVENC",
+        "qsv": "Intel QuickSync (iGPU)",
+        "amf": "AMD AMF (iGPU/GPU)",
+        "x264": "CPU libx264 (Ultra-Fast Zero-Latency)",
+    }
+    enc_label = enc_labels.get(encoder, encoder)
     cap_label = "DXGI GPU" if use_ddagrab else "GDI"
     print(f"[Video] Streaming {w}x{h}@{FPS}fps via {cap_label} + {enc_label}...")
     dim_laptop_screen()
@@ -521,7 +567,7 @@ def handle_video_client(conn, addr, ffmpeg_exe, use_nvenc):
                 pass
         conn.close()
 
-def video_server(ffmpeg_exe, use_nvenc):
+def video_server(ffmpeg_exe, encoder):
     srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     srv.bind(("0.0.0.0", VIDEO_PORT))
@@ -537,7 +583,7 @@ def video_server(ffmpeg_exe, use_nvenc):
             break
         t = threading.Thread(
             target=handle_video_client,
-            args=(conn, addr, ffmpeg_exe, use_nvenc),
+            args=(conn, addr, ffmpeg_exe, encoder),
             daemon=True,
         )
         t.start()
@@ -1002,15 +1048,21 @@ def main():
         print("ERROR: ffmpeg not found! Please install FFmpeg or add it to PATH.")
         sys.exit(1)
 
-    use_nvenc = test_nvenc(ffmpeg_exe)
+    encoder = detect_best_encoder(ffmpeg_exe)
     sw, sh = get_screen_size()
     ips = get_local_ips()
+    enc_labels = {
+        "nvenc": "NVIDIA NVENC (Hardware)",
+        "qsv": "Intel QuickSync (iGPU Hardware)",
+        "amf": "AMD AMF (Hardware)",
+        "x264": "libx264 (Ultra-Fast Multi-Thread CPU)",
+    }
 
     print("=" * 60)
     print("  MirrorTouch Server - Ultra-Low-Latency Wireless Display")
     print("=" * 60)
     print(f"  FFmpeg   : {ffmpeg_exe}")
-    print(f"  Encoder  : {'NVIDIA NVENC (Hardware)' if use_nvenc else 'libx264 (CPU Fallback)'}")
+    print(f"  Encoder  : {enc_labels.get(encoder, encoder)}")
     print(f"  Screen   : {sw}x{sh} @ {FPS}fps")
     print(f"  Video    : TCP :{VIDEO_PORT}")
     print(f"  Input    : TCP :{INPUT_PORT}")
@@ -1032,7 +1084,7 @@ def main():
     threading.Thread(target=update_server, daemon=True).start()
     if KEEP_HOTSPOT_ON:
         threading.Thread(target=hotspot_watchdog, daemon=True).start()
-    video_server(ffmpeg_exe, use_nvenc)
+    video_server(ffmpeg_exe, encoder)
 
 if __name__ == "__main__":
     try:

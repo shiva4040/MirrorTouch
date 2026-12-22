@@ -26,16 +26,23 @@ try {
     [Windows.Networking.NetworkOperators.NetworkOperatorTetheringManager,Windows.Networking.NetworkOperators,ContentType=WindowsRuntime] | Out-Null
     [Windows.Networking.NetworkOperators.TetheringWiFiBand,Windows.Networking.NetworkOperators,ContentType=WindowsRuntime] | Out-Null
 
-    # Prefer physical Wi-Fi (71) or Ethernet (6) over VPN tunnels (e.g. ProTUN)
-    $profiles = [Windows.Networking.Connectivity.NetworkInformation]::GetConnectionProfiles() | Where-Object {
+    # Prefer physical Wi-Fi (71) or Ethernet (6) with connectivity over VPN tunnels
+    $allProfiles = [Windows.Networking.Connectivity.NetworkInformation]::GetConnectionProfiles()
+    $connected = $allProfiles | Where-Object {
         $_.GetNetworkConnectivityLevel() -ne 'None'
     }
-    $profile = $profiles | Where-Object {
+    $profile = $connected | Where-Object {
         $_.NetworkAdapter -and ($_.NetworkAdapter.IanaInterfaceType -eq 6 -or $_.NetworkAdapter.IanaInterfaceType -eq 71)
     } | Select-Object -First 1
 
     if (-not $profile) {
         $profile = [Windows.Networking.Connectivity.NetworkInformation]::GetInternetConnectionProfile()
+    }
+    # Offline / disconnected fallback: pick any physical Wi-Fi or Ethernet profile so hotspot can still turn ON
+    if (-not $profile) {
+        $profile = $allProfiles | Where-Object {
+            $_.NetworkAdapter -and ($_.NetworkAdapter.IanaInterfaceType -eq 6 -or $_.NetworkAdapter.IanaInterfaceType -eq 71)
+        } | Select-Object -First 1
     }
     if (-not $profile) {
         Write-Output "NO_PROFILE"
