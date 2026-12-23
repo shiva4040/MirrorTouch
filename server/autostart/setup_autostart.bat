@@ -1,46 +1,31 @@
 @echo off
+setlocal
 title MirrorTouch - Setup Auto-Start (Admin)
+
+set "PS=%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
+if not exist "%PS%" set "PS=powershell.exe"
 
 :: Request Administrator privileges once to register the Scheduled Task
 net session >nul 2>&1
 if %errorLevel% neq 0 (
     echo Requesting Administrator permissions - one-time setup...
-    powershell -NoProfile -Command "Start-Process -FilePath '%~f0' -Verb RunAs"
+    "%PS%" -NoProfile -ExecutionPolicy Bypass -Command "Start-Process -FilePath $env:ComSpec -ArgumentList '/c','\"%~f0\"' -Verb RunAs"
     exit /b
 )
 
 set "TASK_NAME=MirrorTouchServer"
 for %%I in ("%~dp0..") do set "SERVER_DIR=%%~fI"
-set "PYTHONW=C:\Python314\pythonw.exe"
-set "SCRIPT=%SERVER_DIR%\server.py"
+set "REG_PS=%~dp0register_task.ps1"
 
-if not exist "%PYTHONW%" (
-    for /f "delims=" %%I in ('where pythonw 2^>nul') do (
-        set "PYTHONW=%%I"
-        goto :found_pythonw
-    )
-)
-:found_pythonw
-
-if not exist "%PYTHONW%" (
-    echo ERROR: pythonw.exe not found!
-    pause
-    exit /b 1
-)
-
-if not exist "%SCRIPT%" (
-    echo ERROR: server.py not found in "%SERVER_DIR%"!
+if not exist "%REG_PS%" (
+    echo ERROR: register_task.ps1 not found at "%REG_PS%"!
     pause
     exit /b 1
 )
 
 echo Creating scheduled task "%TASK_NAME%"...
-echo   Pythonw : %PYTHONW%
-echo   Script  : %SCRIPT%
-echo   WorkDir : %SERVER_DIR%
 echo.
-
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$q=[char]34; $action = New-ScheduledTaskAction -Execute $env:PYTHONW -Argument ($q + $env:SCRIPT + $q) -WorkingDirectory $env:SERVER_DIR; $trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME; $principal = New-ScheduledTaskPrincipal -UserId ($env:USERDOMAIN + '\' + $env:USERNAME) -LogonType Interactive -RunLevel Highest; $settings = New-ScheduledTaskSettingsSet -Hidden -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -MultipleInstances IgnoreNew; Register-ScheduledTask -TaskName $env:TASK_NAME -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null; Stop-ScheduledTask -TaskName $env:TASK_NAME -ErrorAction SilentlyContinue; Start-Sleep -Seconds 1; Start-ScheduledTask -TaskName $env:TASK_NAME"
+"%PS%" -NoProfile -ExecutionPolicy Bypass -File "%REG_PS%" -ServerDir "%SERVER_DIR%" -TaskName "%TASK_NAME%"
 
 if %errorLevel% equ 0 (
     echo.
